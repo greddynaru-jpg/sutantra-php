@@ -338,20 +338,30 @@ final class FinanceLedgerService
         });
     }
 
-    public function loanOutstandingMinor(PartnerLoan $loan): int
+    public function loanOutstandingMinor(PartnerLoan $loan, ?string $asOf = null): int
     {
+        if ($asOf !== null && $asOf !== ''
+            && $loan->started_on !== null
+            && $loan->started_on->toDateString() > $asOf) {
+            return 0;
+        }
+
         $principal = Money::toMinor($loan->principal);
         $cashSign = $loan->direction === PartnerLoan::DIRECTION_IN ? -1 : 1;
         $movement = 0;
 
-        $repaymentIds = FinanceTransaction::query()
+        $repaymentQuery = FinanceTransaction::query()
             ->where('reference_type', PartnerLoan::class)
             ->where('reference_id', $loan->id)
-            ->where('category', FinanceTransaction::CATEGORY_PARTNER_LOAN_REPAYMENT)
-            ->pluck('id')
-            ->all();
+            ->where('category', FinanceTransaction::CATEGORY_PARTNER_LOAN_REPAYMENT);
 
-        $rows = FinanceTransaction::query()
+        if ($asOf !== null && $asOf !== '') {
+            $repaymentQuery->whereDate('transaction_date', '<=', $asOf);
+        }
+
+        $repaymentIds = $repaymentQuery->pluck('id')->all();
+
+        $rowsQuery = FinanceTransaction::query()
             ->where('status', FinanceTransaction::STATUS_POSTED)
             ->where(function ($query) use ($loan, $repaymentIds) {
                 $query->where(function ($q) use ($loan) {
@@ -359,10 +369,13 @@ final class FinanceLedgerService
                         ->where('reference_id', $loan->id)
                         ->where('category', FinanceTransaction::CATEGORY_PARTNER_LOAN_REPAYMENT);
                 })->orWhereIn('reversal_of_id', $repaymentIds);
-            })
-            ->get(['direction', 'amount']);
+            });
 
-        foreach ($rows as $row) {
+        if ($asOf !== null && $asOf !== '') {
+            $rowsQuery->whereDate('transaction_date', '<=', $asOf);
+        }
+
+        foreach ($rowsQuery->get(['direction', 'amount']) as $row) {
             $signed = $row->direction === FinanceTransaction::DIRECTION_DEBIT
                 ? Money::toMinor($row->amount)
                 : -Money::toMinor($row->amount);
@@ -557,11 +570,24 @@ final class FinanceLedgerService
 
     public function accountBalanceMinor(FinanceAccount $account): int
     {
-        $balance = Money::toMinor($account->opening_balance);
+        return $this->accountBalanceMinorAt($account);
+    }
 
-        foreach ($account->transactions()
-            ->where('status', FinanceTransaction::STATUS_POSTED)
-            ->get(['direction', 'amount']) as $transaction) {
+    /**
+     * Account balance using only posted transactions up to an optional date.
+     * Opening balances are always included; callers decide whether an account
+     * existed yet when reporting an historical position.
+     */
+    public function accountBalanceMinorAt(FinanceAccount $account, ?string $asOf = null): int
+    {
+        $balance = Money::toMinor($account->opening_balance);
+        $query = $account->transactions()->where('status', FinanceTransaction::STATUS_POSTED);
+
+        if ($asOf !== null && $asOf !== '') {
+            $query->whereDate('transaction_date', '<=', $asOf);
+        }
+
+        foreach ($query->get(['direction', 'amount']) as $transaction) {
             $amount = Money::toMinor($transaction->amount);
             $balance += $transaction->direction === FinanceTransaction::DIRECTION_DEBIT ? $amount : -$amount;
         }
@@ -572,10 +598,14 @@ final class FinanceLedgerService
     /**
      * @return array<string, array{inflow: int, outflow: int}>
      */
-    public function categoryTotalsMinor(?string $from = null, ?string $to = null): array
+    public function categoryTotalsMinor(?string $from = null, ?string $to = null, ?int $partnerId = null): array
     {
         $query = FinanceTransaction::query()
             ->where('status', FinanceTransaction::STATUS_POSTED);
+
+        if ($partnerId !== null) {
+            $query->where('partner_id', $partnerId);
+        }
 
         if ($from !== null && $from !== '') {
             $query->whereDate('transaction_date', '>=', $from);

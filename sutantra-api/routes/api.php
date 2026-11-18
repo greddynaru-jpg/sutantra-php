@@ -11,6 +11,7 @@ use App\Http\Controllers\Api\Admin\Finance\FinanceLoanController;
 use App\Http\Controllers\Api\Admin\Finance\FinanceOverviewController;
 use App\Http\Controllers\Api\Admin\Finance\FinancePartnerController;
 use App\Http\Controllers\Api\Admin\Finance\FinanceProfitAllocationController;
+use App\Http\Controllers\Api\Admin\Finance\FinanceReportController;
 use App\Http\Controllers\Api\Admin\Finance\FinanceShareRuleController;
 use App\Http\Controllers\Api\Admin\Finance\FinanceTransactionController;
 use App\Http\Controllers\Api\Admin\OrderController as AdminOrderController;
@@ -192,6 +193,14 @@ Route::middleware('auth:sanctum')->prefix('admin')->group(function () {
 
             Route::get('/allocations', [FinanceProfitAllocationController::class, 'index']);
             Route::get('/allocations/{allocation}', [FinanceProfitAllocationController::class, 'show']);
+
+            // Read-only reports. format=csv streams an Excel-compatible file;
+            // the default response is the same data as JSON.
+            Route::get('/reports/pnl', [FinanceReportController::class, 'pnl']);
+            Route::get('/reports/balance-sheet', [FinanceReportController::class, 'balanceSheet']);
+            Route::get('/reports/cash-flow', [FinanceReportController::class, 'cashFlow']);
+            Route::get('/reports/ledger', [FinanceReportController::class, 'ledger']);
+            Route::get('/reports/partners', [FinanceReportController::class, 'partners']);
         });
     });
 

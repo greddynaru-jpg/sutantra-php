@@ -683,3 +683,68 @@ export function retireFinanceShareRule(ruleKey, effectiveTo) {
     "PATCH"
   );
 }
+
+export function getFinanceAllocations(params = {}) {
+  const qs = financeQuery(params);
+  return financeRequest(`/api/admin/finance/allocations${qs ? `?${qs}` : ""}`);
+}
+
+export function getFinanceAllocation(id) {
+  return financeRequest(`/api/admin/finance/allocations/${id}`);
+}
+
+export function createFinanceAllocation(fields) {
+  return financeWrite("/api/admin/finance/allocations", fields);
+}
+
+export function finalizeFinanceAllocation(id, accountId) {
+  return financeWrite(`/api/admin/finance/allocations/${id}/finalize`, { account_id: accountId });
+}
+
+export function reverseFinanceAllocation(id, reason) {
+  return financeWrite(`/api/admin/finance/allocations/${id}/reverse`, { reason });
+}
+
+export function deleteFinanceAllocation(id) {
+  return financeRequest(`/api/admin/finance/allocations/${id}`, { method: "DELETE" });
+}
+
+// Reports return the { success, ... } envelope for JSON.
+export function getFinanceReport(report, params = {}) {
+  const qs = financeQuery(params);
+  return financeRequest(`/api/admin/finance/reports/${report}${qs ? `?${qs}` : ""}`);
+}
+
+/**
+ * Streams an Excel-compatible CSV report and saves it using the filename from
+ * the server's Content-Disposition header. Uses the same bearer token as the
+ * JSON client, but never routes the binary through the JSON parser.
+ */
+export async function downloadFinanceReportCsv(report, params = {}) {
+  const qs = financeQuery({ ...params, format: "csv" });
+  const response = await fetch(`${API_BASE_URL}/api/admin/finance/reports/${report}${qs ? `?${qs}` : ""}`, {
+    headers: {
+      Accept: "text/csv",
+      ...(getToken() ? { Authorization: `Bearer ${getToken()}` } : {})
+    }
+  });
+
+  if (!response.ok) {
+    throw new Error(response.status === 403
+      ? "You do not have permission to export this report."
+      : "The report could not be downloaded. Please try again.");
+  }
+
+  const blob = await response.blob();
+  const disposition = response.headers.get("Content-Disposition") || "";
+  const match = disposition.match(/filename="?([^";]+)"?/i);
+  const filename = match ? match[1] : `SUTANTRA-${report}.csv`;
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  URL.revokeObjectURL(url);
+}
