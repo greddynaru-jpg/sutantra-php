@@ -12,6 +12,13 @@ export default function AdminDashboardPage({ title = "Admin Dashboard" }) {
     { to: "/admin/categories", title: "Categories", note: "Add and organise product categories." },
     { to: "/admin/offers", title: "Offer Codes", note: "Create and manage discount offer codes." },
     { to: "/admin/orders", title: "Order Management", note: "View and manage customer orders." },
+    {
+      to: "/admin/finance",
+      title: "Financial Management",
+      note: isSuper
+        ? "Partner ledger, transactions, share rules and reversals."
+        : "View finance records and post partner transactions."
+    },
     { to: "/admin/order-statuses", title: "Order Status Management", note: "Configure order status definitions." },
     { to: "/admin/users", title: "Users", note: isSuper ? "Manage customers and administrators." : "Manage customer accounts." }
   ];
@@ -22,7 +29,7 @@ export default function AdminDashboardPage({ title = "Admin Dashboard" }) {
       title: "Home Page",
       note: "Logo, banners, directors’ vision, policies and our team."
     });
-    modules.splice(6, 0, {
+    modules.splice(7, 0, {
       to: "/admin/payment-statuses",
       title: "Payment Status Management",
       note: "Configure payment status definitions."

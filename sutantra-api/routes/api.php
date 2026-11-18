@@ -6,6 +6,12 @@ use App\Http\Controllers\Api\Admin\HomePagePolicyController;
 use App\Http\Controllers\Api\Admin\HomePageTeamMemberController;
 use App\Http\Controllers\Api\Admin\HomePageVisionController;
 use App\Http\Controllers\Api\Admin\OfferCodeController;
+use App\Http\Controllers\Api\Admin\Finance\FinanceAccountController;
+use App\Http\Controllers\Api\Admin\Finance\FinanceLoanController;
+use App\Http\Controllers\Api\Admin\Finance\FinanceOverviewController;
+use App\Http\Controllers\Api\Admin\Finance\FinancePartnerController;
+use App\Http\Controllers\Api\Admin\Finance\FinanceShareRuleController;
+use App\Http\Controllers\Api\Admin\Finance\FinanceTransactionController;
 use App\Http\Controllers\Api\Admin\OrderController as AdminOrderController;
 use App\Http\Controllers\Api\Admin\OrderStatusController as AdminOrderStatusController;
 use App\Http\Controllers\Api\Admin\PaymentStatusController as AdminPaymentStatusController;
@@ -160,6 +166,29 @@ Route::middleware('auth:sanctum')->prefix('admin')->group(function () {
         Route::post('/users', [AdminUserController::class, 'store']);
         Route::match(['put', 'patch', 'post'], '/users/{user}', [AdminUserController::class, 'update']);
         Route::delete('/users/{user}', [AdminUserController::class, 'destroy']);
+
+        // Additive financial management (Phase 2). Reads and day-to-day entry
+        // are available to both administrator roles; master data, share rules
+        // and reversals are restricted further in the Super Admin group below.
+        Route::prefix('finance')->group(function () {
+            Route::get('/overview', [FinanceOverviewController::class, 'index']);
+
+            Route::get('/partners', [FinancePartnerController::class, 'index']);
+            Route::get('/partners/{partner}', [FinancePartnerController::class, 'show']);
+
+            Route::get('/accounts', [FinanceAccountController::class, 'index']);
+            Route::get('/accounts/{account}', [FinanceAccountController::class, 'show']);
+
+            Route::get('/transactions', [FinanceTransactionController::class, 'index']);
+            Route::get('/transactions/{transaction}', [FinanceTransactionController::class, 'show']);
+            Route::post('/transactions', [FinanceTransactionController::class, 'store']);
+
+            Route::get('/loans', [FinanceLoanController::class, 'index']);
+            Route::get('/loans/{loan}', [FinanceLoanController::class, 'show']);
+            Route::post('/loans', [FinanceLoanController::class, 'store']);
+
+            Route::get('/share-rules', [FinanceShareRuleController::class, 'index']);
+        });
     });
 
     // Super Admin dashboard: home page content. Banners, vision and policies
@@ -187,6 +216,23 @@ Route::middleware('auth:sanctum')->prefix('admin')->group(function () {
         Route::post('/home-page/team', [HomePageTeamMemberController::class, 'store']);
         Route::match(['put', 'patch', 'post'], '/home-page/team/{teamMember}', [HomePageTeamMemberController::class, 'update']);
         Route::delete('/home-page/team/{teamMember}', [HomePageTeamMemberController::class, 'destroy']);
+
+        // Finance master data, share configuration, distributions and
+        // reversals are deliberately Super-Admin-only.
+        Route::prefix('finance')->group(function () {
+            Route::post('/partners', [FinancePartnerController::class, 'store']);
+            Route::match(['put', 'patch'], '/partners/{partner}', [FinancePartnerController::class, 'update']);
+            Route::patch('/partners/{partner}/status', [FinancePartnerController::class, 'setStatus']);
+
+            Route::post('/accounts', [FinanceAccountController::class, 'store']);
+            Route::match(['put', 'patch'], '/accounts/{account}', [FinanceAccountController::class, 'update']);
+            Route::patch('/accounts/{account}/active', [FinanceAccountController::class, 'setActive']);
+
+            Route::post('/transactions/{transaction}/reverse', [FinanceTransactionController::class, 'reverse']);
+
+            Route::post('/share-rules', [FinanceShareRuleController::class, 'store']);
+            Route::patch('/share-rules/{ruleKey}/retire', [FinanceShareRuleController::class, 'retire']);
+        });
     });
 });
 

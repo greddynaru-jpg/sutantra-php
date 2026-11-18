@@ -577,3 +577,109 @@ export function activateOffer(id) {
 export function deactivateOffer(id) {
   return request(`/api/admin/offers/${id}/deactivate`, { method: "PATCH" });
 }
+
+// ── Admin: additive financial management (Phase 2) ─────────────────
+//
+// Finance responses keep their { success, message, data, meta } envelope so
+// list metadata and replay flags remain available to the UI.
+
+function financeRequest(path, options = {}) {
+  return request(path, { ...options, unwrapData: false });
+}
+
+function financeQuery(params = {}) {
+  const query = new URLSearchParams();
+  Object.entries(params).forEach(([key, value]) => {
+    if (value !== undefined && value !== null && value !== "") {
+      // Laravel's boolean rule accepts 1/0, not the JS strings "true"/"false".
+      query.set(key, typeof value === "boolean" ? (value ? "1" : "0") : String(value));
+    }
+  });
+  return query.toString();
+}
+
+function financeWrite(path, fields, method = "POST") {
+  return financeRequest(path, { method, body: JSON.stringify(fields) });
+}
+
+export function getFinanceOverview(params = {}) {
+  const qs = financeQuery(params);
+  return financeRequest(`/api/admin/finance/overview${qs ? `?${qs}` : ""}`);
+}
+
+export function getFinancePartners(params = {}) {
+  const qs = financeQuery(params);
+  return financeRequest(`/api/admin/finance/partners${qs ? `?${qs}` : ""}`);
+}
+
+export function createFinancePartner(fields) {
+  return financeWrite("/api/admin/finance/partners", fields);
+}
+
+export function updateFinancePartner(id, fields) {
+  return financeWrite(`/api/admin/finance/partners/${id}`, fields, "PUT");
+}
+
+export function setFinancePartnerStatus(id, status) {
+  return financeWrite(`/api/admin/finance/partners/${id}/status`, { status }, "PATCH");
+}
+
+export function getFinanceAccounts(params = {}) {
+  const qs = financeQuery(params);
+  return financeRequest(`/api/admin/finance/accounts${qs ? `?${qs}` : ""}`);
+}
+
+export function createFinanceAccount(fields) {
+  return financeWrite("/api/admin/finance/accounts", fields);
+}
+
+export function updateFinanceAccount(id, fields) {
+  return financeWrite(`/api/admin/finance/accounts/${id}`, fields, "PUT");
+}
+
+export function setFinanceAccountActive(id, isActive) {
+  return financeWrite(`/api/admin/finance/accounts/${id}/active`, { is_active: !!isActive }, "PATCH");
+}
+
+export function getFinanceTransactions(params = {}) {
+  const qs = financeQuery(params);
+  return financeRequest(`/api/admin/finance/transactions${qs ? `?${qs}` : ""}`);
+}
+
+export function createFinanceTransaction(fields) {
+  return financeWrite("/api/admin/finance/transactions", fields);
+}
+
+export function reverseFinanceTransaction(id, reason) {
+  return financeWrite(`/api/admin/finance/transactions/${id}/reverse`, { reason });
+}
+
+export function getFinanceLoans(params = {}) {
+  const qs = financeQuery(params);
+  return financeRequest(`/api/admin/finance/loans${qs ? `?${qs}` : ""}`);
+}
+
+export function getFinanceLoan(id) {
+  return financeRequest(`/api/admin/finance/loans/${id}`);
+}
+
+export function createFinanceLoan(fields) {
+  return financeWrite("/api/admin/finance/loans", fields);
+}
+
+export function getFinanceShareRules(params = {}) {
+  const qs = financeQuery(params);
+  return financeRequest(`/api/admin/finance/share-rules${qs ? `?${qs}` : ""}`);
+}
+
+export function createFinanceShareRule(fields) {
+  return financeWrite("/api/admin/finance/share-rules", fields);
+}
+
+export function retireFinanceShareRule(ruleKey, effectiveTo) {
+  return financeWrite(
+    `/api/admin/finance/share-rules/${encodeURIComponent(ruleKey)}/retire`,
+    { effective_to: effectiveTo },
+    "PATCH"
+  );
+}

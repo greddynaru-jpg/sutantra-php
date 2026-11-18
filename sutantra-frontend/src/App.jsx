@@ -3,6 +3,7 @@ import { roleHome, useAuth } from "./contexts/AuthContext";
 import AdminBannersPage from "./pages/AdminBannersPage";
 import AdminCategoriesPage from "./pages/AdminCategoriesPage";
 import AdminDashboardPage from "./pages/AdminDashboardPage";
+import AdminFinancePage from "./pages/AdminFinancePage";
 import AdminHomePage from "./pages/AdminHomePage";
 import AdminOffersPage from "./pages/AdminOffersPage";
 import AdminOrdersPage from "./pages/AdminOrdersPage";
@@ -73,6 +74,10 @@ export default function App() {
       <Route
         path="/admin/offers"
         element={<RequireAuth roles={["ADMIN", "SUPER_ADMIN"]}><AdminOffersPage /></RequireAuth>}
+      />
+      <Route
+        path="/admin/finance"
+        element={<RequireAuth roles={["ADMIN", "SUPER_ADMIN"]}><AdminFinancePage /></RequireAuth>}
       />
       <Route
         path="/admin/orders"
