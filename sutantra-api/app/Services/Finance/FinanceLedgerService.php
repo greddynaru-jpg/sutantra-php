@@ -622,15 +622,25 @@ final class FinanceLedgerService
     /**
      * Realized revenue uses the same basis as the existing admin analytics:
      * paid and not cancelled. Unpaid and refunded orders are excluded.
+     * Optional dates restrict the figure to a reporting period.
      */
-    public function recognizedRevenueMinor(): int
+    public function recognizedRevenueMinor(?string $from = null, ?string $to = null): int
     {
+        $query = Order::query()
+            ->where('payment_status', 'PAID')
+            ->where('status', '!=', 'CANCELLED');
+
+        if ($from !== null && $from !== '') {
+            $query->whereDate('created_at', '>=', $from);
+        }
+
+        if ($to !== null && $to !== '') {
+            $query->whereDate('created_at', '<=', $to);
+        }
+
         $total = 0;
 
-        Order::query()
-            ->where('payment_status', 'PAID')
-            ->where('status', '!=', 'CANCELLED')
-            ->select('id', 'total_amount')
+        $query->select('id', 'total_amount')
             ->chunkById(500, function ($orders) use (&$total) {
                 foreach ($orders as $order) {
                     $total += Money::toMinor($order->total_amount);

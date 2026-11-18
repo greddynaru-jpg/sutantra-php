@@ -10,6 +10,7 @@ use App\Http\Controllers\Api\Admin\Finance\FinanceAccountController;
 use App\Http\Controllers\Api\Admin\Finance\FinanceLoanController;
 use App\Http\Controllers\Api\Admin\Finance\FinanceOverviewController;
 use App\Http\Controllers\Api\Admin\Finance\FinancePartnerController;
+use App\Http\Controllers\Api\Admin\Finance\FinanceProfitAllocationController;
 use App\Http\Controllers\Api\Admin\Finance\FinanceShareRuleController;
 use App\Http\Controllers\Api\Admin\Finance\FinanceTransactionController;
 use App\Http\Controllers\Api\Admin\OrderController as AdminOrderController;
@@ -188,6 +189,9 @@ Route::middleware('auth:sanctum')->prefix('admin')->group(function () {
             Route::post('/loans', [FinanceLoanController::class, 'store']);
 
             Route::get('/share-rules', [FinanceShareRuleController::class, 'index']);
+
+            Route::get('/allocations', [FinanceProfitAllocationController::class, 'index']);
+            Route::get('/allocations/{allocation}', [FinanceProfitAllocationController::class, 'show']);
         });
     });
 
@@ -232,6 +236,11 @@ Route::middleware('auth:sanctum')->prefix('admin')->group(function () {
 
             Route::post('/share-rules', [FinanceShareRuleController::class, 'store']);
             Route::patch('/share-rules/{ruleKey}/retire', [FinanceShareRuleController::class, 'retire']);
+
+            Route::post('/allocations', [FinanceProfitAllocationController::class, 'store']);
+            Route::post('/allocations/{allocation}/finalize', [FinanceProfitAllocationController::class, 'finalize']);
+            Route::post('/allocations/{allocation}/reverse', [FinanceProfitAllocationController::class, 'reverse']);
+            Route::delete('/allocations/{allocation}', [FinanceProfitAllocationController::class, 'destroy']);
         });
     });
 });
