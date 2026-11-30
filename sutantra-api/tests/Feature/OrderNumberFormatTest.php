@@ -97,7 +97,7 @@ class OrderNumberFormatTest extends TestCase
         $response = $this->createOrderViaApi($user);
         $number = $response->json('data.orderNumber');
 
-        $this->assertMatchesRegularExpression('/^SF261117153045[A-Z]{4}$/', $number);
+        $this->assertMatchesRegularExpression('/^ORD-261117153045[A-Z0-9]{4}$/', $number);
         $this->assertDatabaseHas('orders', [
             'id' => $response->json('data.id'),
             'order_number' => $number,
@@ -111,21 +111,21 @@ class OrderNumberFormatTest extends TestCase
         // 10:00:45 UTC is 15:30:45 IST on the same date.
         Carbon::setTestNow(Carbon::parse('2026-11-17 10:00:45', 'UTC'));
         $user = User::factory()->create(['phone' => '9876543210']);
-        $this->assertStringStartsWith('SF261117153045', $this->createOrderViaApi($user)->json('data.orderNumber'));
+        $this->assertStringStartsWith('ORD-261117153045', $this->createOrderViaApi($user)->json('data.orderNumber'));
 
         // 18:30:45 UTC is 00:00:45 IST on the following date.
         Carbon::setTestNow(Carbon::parse('2026-11-17 18:30:45', 'UTC'));
         $user = User::factory()->create(['phone' => '9876543211']);
-        $this->assertStringStartsWith('SF261118000045', $this->createOrderViaApi($user)->json('data.orderNumber'));
+        $this->assertStringStartsWith('ORD-261118000045', $this->createOrderViaApi($user)->json('data.orderNumber'));
     }
 
-    public function test_order_number_ends_with_exactly_four_uppercase_letters(): void
+    public function test_order_number_ends_with_exactly_four_uppercase_alphanumeric_characters(): void
     {
         $user = User::factory()->create(['phone' => '9876543210']);
         $number = $this->createOrderViaApi($user)->json('data.orderNumber');
 
-        $this->assertMatchesRegularExpression('/^SF\d{12}[A-Z]{4}$/', $number);
-        preg_match('/^SF\d{12}([A-Z]{4})$/', $number, $matches);
+        $this->assertMatchesRegularExpression('/^ORD-\d{12}[A-Z0-9]{4}$/', $number);
+        preg_match('/^ORD-\d{12}([A-Z0-9]{4})$/', $number, $matches);
         $this->assertSame(4, strlen($matches[1]));
     }
 
@@ -142,7 +142,7 @@ class OrderNumberFormatTest extends TestCase
 
         $this->assertCount(5, array_unique($numbers));
         foreach ($numbers as $number) {
-            $this->assertMatchesRegularExpression('/^SF261117153045[A-Z]{4}$/', $number);
+            $this->assertMatchesRegularExpression('/^ORD-261117153045[A-Z0-9]{4}$/', $number);
         }
     }
 
@@ -172,7 +172,7 @@ class OrderNumberFormatTest extends TestCase
 
         $this->assertDatabaseHas('orders', ['id' => $legacyOrder->id, 'order_number' => $legacyNumber]);
         $this->assertNotSame($legacyNumber, $newNumber);
-        $this->assertMatchesRegularExpression('/^SF\d{12}[A-Z]{4}$/', $newNumber);
+        $this->assertMatchesRegularExpression('/^ORD-\d{12}[A-Z0-9]{4}$/', $newNumber);
 
         $this->actingAs($user, 'sanctum')
             ->getJson("/api/orders/{$legacyOrder->id}")
@@ -262,7 +262,7 @@ class OrderNumberFormatTest extends TestCase
             ->assertCreated()->assertJsonPath('data.paymentStatus', 'PAID');
 
         $number = $response->json('data.orderNumber');
-        $this->assertMatchesRegularExpression('/^SF\d{12}[A-Z]{4}$/', $number);
+        $this->assertMatchesRegularExpression('/^ORD-\d{12}[A-Z0-9]{4}$/', $number);
         $this->assertDatabaseHas('payments', [
             'order_id' => $response->json('data.id'),
             'gateway_order_id' => $number,

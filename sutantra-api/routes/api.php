@@ -6,13 +6,16 @@ use App\Http\Controllers\Api\Admin\HomePagePolicyController;
 use App\Http\Controllers\Api\Admin\HomePageTeamMemberController;
 use App\Http\Controllers\Api\Admin\HomePageVisionController;
 use App\Http\Controllers\Api\Admin\OfferCodeController;
+use App\Http\Controllers\Api\Admin\Finance\ExpensePaymentController;
 use App\Http\Controllers\Api\Admin\Finance\FinanceAccountController;
 use App\Http\Controllers\Api\Admin\Finance\FinanceLoanController;
 use App\Http\Controllers\Api\Admin\Finance\FinanceOverviewController;
 use App\Http\Controllers\Api\Admin\Finance\FinancePartnerController;
+use App\Http\Controllers\Api\Admin\Finance\PartnerExpenseController;
 use App\Http\Controllers\Api\Admin\Finance\FinanceProfitAllocationController;
 use App\Http\Controllers\Api\Admin\Finance\FinanceReportController;
 use App\Http\Controllers\Api\Admin\Finance\FinanceShareRuleController;
+use App\Http\Controllers\Api\Admin\Finance\FinanceTestingSettingController;
 use App\Http\Controllers\Api\Admin\Finance\FinanceTransactionController;
 use App\Http\Controllers\Api\Admin\OrderController as AdminOrderController;
 use App\Http\Controllers\Api\Admin\OrderStatusController as AdminOrderStatusController;
@@ -20,6 +23,13 @@ use App\Http\Controllers\Api\Admin\PaymentStatusController as AdminPaymentStatus
 use App\Http\Controllers\Api\Admin\ProductCategoryController;
 use App\Http\Controllers\Api\Admin\ProductController as AdminProductController;
 use App\Http\Controllers\Api\Admin\UserController as AdminUserController;
+use App\Http\Controllers\Api\Admin\CustomerController;
+use App\Http\Controllers\Api\Admin\DesignationController;
+use App\Http\Controllers\Api\Admin\EmployeeController;
+use App\Http\Controllers\Api\Admin\PermissionController;
+use App\Http\Controllers\Api\Admin\RoleController;
+use App\Http\Controllers\Api\Admin\RolePermissionController;
+use App\Http\Controllers\Api\Admin\UserRoleController;
 use App\Http\Controllers\Api\AuthController;
 use App\Http\Controllers\Api\CartController;
 use App\Http\Controllers\Api\CatalogController;
@@ -164,10 +174,92 @@ Route::middleware('auth:sanctum')->prefix('admin')->group(function () {
         // controller enforces the finer rules: an ADMIN may only manage
         // customer (USER) accounts and may never change passwords or grant
         // privileged roles (§4, §5).
+
+        // Active application roles for the Users role dropdown. Reuses the
+        // roles index action without the separate roles.view permission so
+        // both administrators can populate the same dropdown they may assign.
+        Route::get('/users/available-roles', [RoleController::class, 'index']);
+
         Route::get('/users', [AdminUserController::class, 'index']);
         Route::post('/users', [AdminUserController::class, 'store']);
         Route::match(['put', 'patch', 'post'], '/users/{user}', [AdminUserController::class, 'update']);
         Route::delete('/users/{user}', [AdminUserController::class, 'destroy']);
+
+        // Business profiles. Customer, employee and partner identities are
+        // independent of users.role and of each other. These endpoints only
+        // link existing users; they never create an account or grant a role.
+        Route::get('/customers', [CustomerController::class, 'index']);
+        Route::post('/customers', [CustomerController::class, 'store']);
+        Route::get('/customers/{customer}', [CustomerController::class, 'show']);
+        Route::match(['put', 'patch', 'post'], '/customers/{customer}', [CustomerController::class, 'update']);
+        Route::patch('/customers/{customer}/status', [CustomerController::class, 'setStatus']);
+
+        // Employee designation is job responsibility data. Permission checks
+        // are additive to the untouched legacy role gate on this group.
+        Route::get('/employees', [EmployeeController::class, 'index'])
+            ->middleware('permission:employees.view');
+        Route::post('/employees', [EmployeeController::class, 'store'])
+            ->middleware('permission:employees.create');
+        Route::get('/employees/{employee}', [EmployeeController::class, 'show'])
+            ->middleware('permission:employees.view');
+        Route::match(['put', 'patch', 'post'], '/employees/{employee}', [EmployeeController::class, 'update'])
+            ->middleware('permission:employees.update');
+        Route::patch('/employees/{employee}/designation', [EmployeeController::class, 'changeDesignation'])
+            ->middleware('permission:employees.update');
+        Route::post('/employees/{employee}/status', [EmployeeController::class, 'changeStatus'])
+            ->middleware('permission:employees.update');
+        Route::get('/employees/{employee}/history', [EmployeeController::class, 'history'])
+            ->middleware('permission:employees.view');
+
+        // ── DB-driven employee designations ─────────────────────────────
+        // Deactivation is used instead of deletion so referenced employees
+        // always keep a valid designation link.
+        Route::get('/designations', [DesignationController::class, 'index'])
+            ->middleware('permission:designations.view');
+        Route::post('/designations', [DesignationController::class, 'store'])
+            ->middleware('permission:designations.create');
+        Route::get('/designations/{designation}', [DesignationController::class, 'show'])
+            ->middleware('permission:designations.view');
+        Route::match(['put', 'patch'], '/designations/{designation}', [DesignationController::class, 'update'])
+            ->middleware('permission:designations.update');
+        Route::patch('/designations/{designation}/active', [DesignationController::class, 'setActive'])
+            ->middleware('permission:designations.activate');
+
+        // ── Dynamic application roles and permissions ───────────────────
+        // These endpoints are additive. Existing modules keep their current
+        // users.role checks; no module was rewritten to use this layer.
+        Route::get('/roles', [RoleController::class, 'index'])
+            ->middleware('permission:roles.view');
+        Route::post('/roles', [RoleController::class, 'store'])
+            ->middleware('permission:roles.create');
+        Route::get('/roles/{role}/permissions', [RolePermissionController::class, 'index'])
+            ->middleware('permission:roles.view');
+        Route::put('/roles/{role}/permissions', [RolePermissionController::class, 'sync'])
+            ->middleware('permission:roles.assign_permissions');
+        Route::get('/roles/{role}/users', [RoleController::class, 'users'])
+            ->middleware('permission:roles.view');
+        Route::get('/roles/{role}', [RoleController::class, 'show'])
+            ->middleware('permission:roles.view');
+        Route::match(['put', 'patch'], '/roles/{role}', [RoleController::class, 'update'])
+            ->middleware('permission:roles.update');
+        Route::patch('/roles/{role}/active', [RoleController::class, 'setActive'])
+            ->middleware('permission:roles.activate');
+
+        Route::get('/permissions', [PermissionController::class, 'index'])
+            ->middleware('permission:permissions.view');
+        Route::post('/permissions', [PermissionController::class, 'store'])
+            ->middleware('permission:permissions.create');
+        Route::get('/permissions/{permission}', [PermissionController::class, 'show'])
+            ->middleware('permission:permissions.view');
+        Route::match(['put', 'patch'], '/permissions/{permission}', [PermissionController::class, 'update'])
+            ->middleware('permission:permissions.update');
+        Route::patch('/permissions/{permission}/active', [PermissionController::class, 'setActive'])
+            ->middleware('permission:permissions.activate');
+
+        Route::get('/users/{user}/roles', [UserRoleController::class, 'index'])
+            ->middleware('permission:users.view_roles');
+        Route::put('/users/{user}/roles', [UserRoleController::class, 'sync'])
+            ->middleware('permission:users.assign_roles');
 
         // Additive financial management (Phase 2). Reads and day-to-day entry
         // are available to both administrator roles; master data, share rules
@@ -185,6 +277,36 @@ Route::middleware('auth:sanctum')->prefix('admin')->group(function () {
             Route::get('/transactions/{transaction}', [FinanceTransactionController::class, 'show']);
             Route::post('/transactions', [FinanceTransactionController::class, 'store']);
 
+            // TEMPORARY finance testing controls. Readable by finance admins;
+            // the write route below is Super-Admin-only.
+            Route::get('/testing-settings', [FinanceTestingSettingController::class, 'show']);
+
+            // Partner expenses (accrual-lite): in-app approval by the other active
+            // partner recognizes expense + payable with no cash movement; settlement
+            // is a separate non-expense cash posting. Authorization is enforced in
+            // the service for every request, not by the UI.
+            Route::get('/partner-expense-categories', [PartnerExpenseController::class, 'expenseCategories']);
+            Route::get('/partner-expenses/export', [PartnerExpenseController::class, 'export']);
+            Route::post('/partner-expenses/import-preview', [PartnerExpenseController::class, 'importPreview']);
+            Route::post('/partner-expenses/import-confirm', [PartnerExpenseController::class, 'importConfirm']);
+            Route::get('/partner-expenses/import-error-report/{token}', [PartnerExpenseController::class, 'importErrorReport']);
+            Route::get('/partner-expenses', [PartnerExpenseController::class, 'index']);
+            Route::get('/partner-expenses/{expense}', [PartnerExpenseController::class, 'show']);
+            Route::post('/partner-expenses', [PartnerExpenseController::class, 'store']);
+            Route::post('/partner-expenses/{expense}/approve', [PartnerExpenseController::class, 'approve']);
+            Route::post('/partner-expenses/{expense}/reject', [PartnerExpenseController::class, 'reject']);
+            Route::post('/partner-expenses/{expense}/settle', [PartnerExpenseController::class, 'settle']);
+            Route::post('/partner-expenses/{expense}/cancel', [PartnerExpenseController::class, 'cancel']);
+            Route::post('/partner-expense-settlements/{settlement}/reverse', [PartnerExpenseController::class, 'reverseSettlement']);
+            Route::post('/partner-expenses/{expense}/reverse', [PartnerExpenseController::class, 'reverseLegacy']);
+
+            // Expense Payments module. Reads expenses for identity/approval only;
+            // all writes are confined to expense_payments through its own service.
+            Route::get('/expense-payments', [ExpensePaymentController::class, 'index']);
+            Route::get('/expense-payments/expenses/{expense}', [ExpensePaymentController::class, 'show']);
+            Route::post('/expense-payments', [ExpensePaymentController::class, 'store']);
+            Route::post('/expense-payments/{payment}/reverse', [ExpensePaymentController::class, 'reverse']);
+
             Route::get('/loans', [FinanceLoanController::class, 'index']);
             Route::get('/loans/{loan}', [FinanceLoanController::class, 'show']);
             Route::post('/loans', [FinanceLoanController::class, 'store']);
@@ -201,6 +323,7 @@ Route::middleware('auth:sanctum')->prefix('admin')->group(function () {
             Route::get('/reports/cash-flow', [FinanceReportController::class, 'cashFlow']);
             Route::get('/reports/ledger', [FinanceReportController::class, 'ledger']);
             Route::get('/reports/partners', [FinanceReportController::class, 'partners']);
+            Route::get('/reports/customers', [FinanceReportController::class, 'customers']);
         });
     });
 
@@ -242,6 +365,9 @@ Route::middleware('auth:sanctum')->prefix('admin')->group(function () {
             Route::patch('/accounts/{account}/active', [FinanceAccountController::class, 'setActive']);
 
             Route::post('/transactions/{transaction}/reverse', [FinanceTransactionController::class, 'reverse']);
+
+            // TEMPORARY: Super-Admin-only write access to the testing controls.
+            Route::match(['put', 'patch'], '/testing-settings', [FinanceTestingSettingController::class, 'update']);
 
             Route::post('/share-rules', [FinanceShareRuleController::class, 'store']);
             Route::patch('/share-rules/{ruleKey}/retire', [FinanceShareRuleController::class, 'retire']);

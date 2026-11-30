@@ -1,16 +1,23 @@
-import { Navigate, Route, Routes } from "react-router-dom";
+import { Navigate, Route, Routes, useLocation } from "react-router-dom";
 import { roleHome, useAuth } from "./contexts/AuthContext";
 import AdminBannersPage from "./pages/AdminBannersPage";
 import AdminCategoriesPage from "./pages/AdminCategoriesPage";
+import AdminCustomersPage from "./pages/AdminCustomersPage";
 import AdminDashboardPage from "./pages/AdminDashboardPage";
+import AdminDesignationsPage from "./pages/AdminDesignationsPage";
+import AdminEmployeesPage from "./pages/AdminEmployeesPage";
+import AdminExpensePaymentsPage from "./pages/AdminExpensePaymentsPage";
 import AdminFinancePage from "./pages/AdminFinancePage";
 import AdminHomePage from "./pages/AdminHomePage";
 import AdminOffersPage from "./pages/AdminOffersPage";
 import AdminOrdersPage from "./pages/AdminOrdersPage";
 import AdminOrderStatusPage from "./pages/AdminOrderStatusPage";
 import AdminPaymentStatusPage from "./pages/AdminPaymentStatusPage";
+import AdminPermissionsPage from "./pages/AdminPermissionsPage";
 import AdminPoliciesPage from "./pages/AdminPoliciesPage";
 import AdminProductsPage from "./pages/AdminProductsPage";
+import AdminRolesPage from "./pages/AdminRolesPage";
+import AdminUserRolesPage from "./pages/AdminUserRolesPage";
 import AdminUsersPage from "./pages/AdminUsersPage";
 import AdminVisionPage from "./pages/AdminVisionPage";
 import CartPage from "./pages/CartPage";
@@ -23,14 +30,23 @@ import ProfilePage from "./pages/ProfilePage";
 import ProductsPage from "./pages/ProductsPage";
 import RegisterPage from "./pages/RegisterPage";
 import SuperAdminDashboardPage from "./pages/SuperAdminDashboardPage";
+import { withRedirect } from "./utils/navigation";
 
 function RequireAuth({ children, roles = null, signInTo = "/login" }) {
   const { user, loading } = useAuth();
+  const location = useLocation();
   if (loading) {
     return <main className="auth-page"><p role="status">Loading your account…</p></main>;
   }
   if (!user) {
-    return <Navigate to={signInTo} replace />;
+    // Keep the intended destination (including the WhatsApp expense deep link)
+    // so LoginPage can return there after a successful sign-in. Checkout already
+    // supplies its own redirect, so do not nest another one.
+    const returnTo = `${location.pathname}${location.search}`;
+    const destination = signInTo.includes("redirect=")
+      ? signInTo
+      : withRedirect(signInTo, returnTo);
+    return <Navigate to={destination} replace />;
   }
   if (roles && !roles.includes(user.role)) {
     return <Navigate to={roleHome(user.role)} replace />;
@@ -78,6 +94,37 @@ export default function App() {
       <Route
         path="/admin/finance"
         element={<RequireAuth roles={["ADMIN", "SUPER_ADMIN"]}><AdminFinancePage /></RequireAuth>}
+      />
+      <Route
+        path="/admin/expense-payments"
+        element={<RequireAuth roles={["ADMIN", "SUPER_ADMIN"]}><AdminExpensePaymentsPage /></RequireAuth>}
+      />
+      {/* Business profiles are separate from users.role and partner identities. */}
+      <Route
+        path="/admin/customers"
+        element={<RequireAuth roles={["ADMIN", "SUPER_ADMIN"]}><AdminCustomersPage /></RequireAuth>}
+      />
+      <Route
+        path="/admin/employees"
+        element={<RequireAuth roles={["ADMIN", "SUPER_ADMIN"]}><AdminEmployeesPage /></RequireAuth>}
+      />
+      {/* Dynamic access-control screens. API permission checks remain the
+          authority; these routes only decide what is visible in the UI. */}
+      <Route
+        path="/admin/designations"
+        element={<RequireAuth roles={["ADMIN", "SUPER_ADMIN"]}><AdminDesignationsPage /></RequireAuth>}
+      />
+      <Route
+        path="/admin/roles"
+        element={<RequireAuth roles={["ADMIN", "SUPER_ADMIN"]}><AdminRolesPage /></RequireAuth>}
+      />
+      <Route
+        path="/admin/permissions"
+        element={<RequireAuth roles={["ADMIN", "SUPER_ADMIN"]}><AdminPermissionsPage /></RequireAuth>}
+      />
+      <Route
+        path="/admin/user-roles"
+        element={<RequireAuth roles={["ADMIN", "SUPER_ADMIN"]}><AdminUserRolesPage /></RequireAuth>}
       />
       <Route
         path="/admin/orders"

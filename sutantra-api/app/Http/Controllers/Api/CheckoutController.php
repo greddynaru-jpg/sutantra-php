@@ -12,8 +12,8 @@ use App\Models\Order;
 use App\Models\OrderStatus;
 use App\Models\Payment;
 use App\Models\Product;
+use App\Services\BusinessProfileService;
 use App\Services\WhatsAppOrderNotificationService;
-use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -34,7 +34,8 @@ class CheckoutController extends Controller
     private const UNSERVICEABLE_MESSAGE = 'Delivery is not available for this location.';
 
     public function __construct(
-        private readonly WhatsAppOrderNotificationService $whatsappNotifications
+        private readonly WhatsAppOrderNotificationService $whatsappNotifications,
+        private readonly BusinessProfileService $profiles
     ) {
     }
 
@@ -173,6 +174,10 @@ class CheckoutController extends Controller
                 throw ValidationException::withMessages(['cart' => ['Your cart is empty.']]);
             }
 
+            // The customer profile is the business identity for this order.
+            // user_id and the snapshot columns below are kept unchanged.
+            $customer = $this->profiles->resolveCustomerForUser($request->user(), $data);
+
             // Lock products so price/availability/stock cannot change between
             // validation and order creation.
             $products = Product::query()
@@ -290,6 +295,7 @@ class CheckoutController extends Controller
 
             if ($placeholder !== null) {
                 $placeholder->update([
+                    'customer_id' => $customer->id,
                     'status' => $initialStatusCode,
                     'payment_status' => Order::PAYMENT_PAID,
                     'subtotal' => $pricing['subtotal'],
@@ -330,8 +336,8 @@ class CheckoutController extends Controller
 
             // Legacy/direct flow (no prior dummy payment): create a PENDING order.
             $order = Order::create([
-                'order_number' => $this->newOrderNumber(),
                 'user_id' => $request->user()->id,
+                'customer_id' => $customer->id,
                 'status' => $initialStatusCode,
                 'payment_status' => Order::PAYMENT_PENDING,
                 'subtotal' => $pricing['subtotal'],
@@ -405,6 +411,8 @@ class CheckoutController extends Controller
                 ]);
             }
 
+            $customer = $this->profiles->resolveCustomerForUser($user);
+
             // Idempotency: if a paid dummy placeholder already exists for this
             // checkout (not yet finalized into a real order), reuse it.
             $existing = Order::query()
@@ -425,6 +433,10 @@ class CheckoutController extends Controller
                 ->first();
 
             if ($existing !== null) {
+                if ($existing->customer_id === null) {
+                    $existing->update(['customer_id' => $customer->id]);
+                }
+
                 $existingPayment = Payment::query()
                     ->where('order_id', $existing->id)
                     ->where('gateway', 'DUMMY')
@@ -475,8 +487,8 @@ class CheckoutController extends Controller
             $initialStatusCode = $this->initialOrderStatusCode();
 
             $order = Order::create([
-                'order_number' => $this->newOrderNumber(),
                 'user_id' => $user->id,
+                'customer_id' => $customer->id,
                 'status' => $initialStatusCode,
                 'payment_status' => Order::PAYMENT_PENDING,
                 'subtotal' => 0,
@@ -513,6 +525,7 @@ class CheckoutController extends Controller
         return response()->json([
             'status' => 'PAID',
             'payment_status' => 'PAID',
+            'paymentNumber' => $payment->payment_number,
             'paymentReference' => $payment->payment_reference,
             'amount' => (float) $payment->amount,
             'currency' => $payment->currency,
@@ -622,32 +635,6 @@ class CheckoutController extends Controller
         }
 
         return ['items' => $items, 'lines' => $lines, 'subtotal' => $subtotal];
-    }
-
-    /**
-     * New orders use SF + YYMMDD + HHMMSS (IST) + four secure uppercase letters.
-     *
-     * The application timezone stays UTC for stored timestamps; only the order
-     * number intentionally uses Asia/Kolkata so its printed date/time is IST.
-     */
-    private function newOrderNumber(): string
-    {
-        $stamp = Carbon::now('Asia/Kolkata')->format('ymdHis');
-
-        for ($attempt = 0; $attempt < 10; $attempt++) {
-            $suffix = '';
-            for ($i = 0; $i < 4; $i++) {
-                $suffix .= chr(random_int(ord('A'), ord('Z')));
-            }
-
-            $number = 'SF'.$stamp.$suffix;
-
-            if (! Order::query()->where('order_number', $number)->exists()) {
-                return $number;
-            }
-        }
-
-        throw new \RuntimeException('Unable to generate a unique order number.');
     }
 
     /**

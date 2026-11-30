@@ -78,15 +78,18 @@ class InvoiceTest extends TestCase
             ->assertJsonPath('data.items.0.name', 'Stored Product Name')
             ->assertJsonPath('data.items.0.quantity', 2)
             ->assertJsonPath('data.items.0.unit', '500 GM')
-            ->assertJsonPath('data.items.0.unitPrice', 'INR 125.50')
-            ->assertJsonPath('data.items.0.amount', 'INR 251.00')
-            ->assertJsonPath('data.subtotal', 'INR 251.00')
-            ->assertJsonPath('data.deliveryCharge', 'INR 40.00')
-            ->assertJsonPath('data.discount', '-INR 10.00')
-            ->assertJsonPath('data.tax', 'INR 5.00')
-            ->assertJsonPath('data.total', 'INR 286.00');
+            ->assertJsonPath('data.items.0.unitPrice', '₹125.50')
+            ->assertJsonPath('data.items.0.amount', '₹251.00')
+            ->assertJsonPath('data.subtotal', '₹251.00')
+            ->assertJsonPath('data.deliveryCharge', '₹40.00')
+            ->assertJsonPath('data.discount', '-₹10.00')
+            ->assertJsonPath('data.tax', '₹5.00')
+            ->assertJsonPath('data.total', '₹286.00');
 
-        $this->assertNotEmpty($response->json('data.date'));
+        $this->assertMatchesRegularExpression(
+            '/^\d{2}\/\d{2}\/\d{4}, \d{2}:\d{2} (AM|PM)$/',
+            (string) $response->json('data.date')
+        );
         // WhatsApp invoice-link detection must remain untouched.
         $this->assertFalse(Route::has('orders.invoice'));
     }
@@ -170,7 +173,10 @@ class InvoiceTest extends TestCase
         ];
 
         foreach ($values as $value) {
-            $this->assertStringContainsString($value, $pdf, "PDF is missing: {$value}");
+            // The PDF uses core PDF fonts, which cannot draw ₹; its writer
+            // transliterates the symbol to INR. Compare the same information.
+            $pdfValue = str_replace('₹', 'INR ', (string) $value);
+            $this->assertStringContainsString($pdfValue, $pdf, "PDF is missing: {$pdfValue}");
         }
     }
 
@@ -184,9 +190,9 @@ class InvoiceTest extends TestCase
         $this->actingAs($customer, 'sanctum')
             ->getJson("/api/orders/{$order->id}/invoice")
             ->assertOk()
-            ->assertJsonPath('data.items.0.unitPrice', 'INR 125.50')
-            ->assertJsonPath('data.items.0.amount', 'INR 251.00')
-            ->assertJsonPath('data.total', 'INR 286.00');
+            ->assertJsonPath('data.items.0.unitPrice', '₹125.50')
+            ->assertJsonPath('data.items.0.amount', '₹251.00')
+            ->assertJsonPath('data.total', '₹286.00');
     }
 
     public function test_existing_order_detail_endpoint_remains_unchanged(): void

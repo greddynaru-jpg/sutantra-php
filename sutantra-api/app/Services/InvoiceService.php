@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Models\Order;
 use App\Models\PaymentStatus;
+use App\Support\IndianFormat;
 
 /**
  * Builds the single canonical invoice payload used by both the HTML preview
@@ -34,7 +35,7 @@ final class InvoiceService
         return [
             'invoiceNumber' => 'INV-'.$order->order_number,
             'orderNumber' => (string) $order->order_number,
-            'date' => $order->created_at?->format('d M Y, h:i A') ?? '',
+            'date' => IndianFormat::dateTime($order->created_at),
             'paymentStatus' => $paymentCode,
             'paymentStatusLabel' => is_string($paymentLabel) && trim($paymentLabel) !== ''
                 ? trim($paymentLabel)
@@ -65,6 +66,6 @@ final class InvoiceService
 
     private function money(mixed $value): string
     {
-        return 'INR '.number_format((float) $value, 2, '.', '');
+        return IndianFormat::currency($value);
     }
 }

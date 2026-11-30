@@ -45,6 +45,11 @@ class UserRequest extends FormRequest
                 'required',
                 Rule::in([User::ROLE_USER, User::ROLE_ADMIN, User::ROLE_SUPER_ADMIN]),
             ],
+            'role_ids' => ['sometimes', 'array', 'min:1'],
+            'role_ids.*' => [
+                'integer',
+                Rule::exists('roles', 'id')->where('is_active', true),
+            ],
             'is_active' => ['sometimes', 'boolean'],
         ];
     }

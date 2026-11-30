@@ -66,16 +66,28 @@ async function request(path, options = {}) {
   }
 
   if (!response.ok) {
+    const statusMessages = {
+      400: "Please check the information you entered.",
+      401: "Please log in to continue.",
+      403: "You do not have permission to perform this action.",
+      404: "The requested resource could not be found.",
+      405: "This action is not available right now.",
+      409: "Email or phone number is already registered.",
+      422: "Please check the information you entered.",
+      429: "Too many requests. Please wait a moment and try again.",
+      500: "The service encountered a problem. Please try again.",
+      502: "The service could not complete the request. Please try again.",
+      503: "The service is temporarily unavailable. Please try again.",
+      504: "The service took too long to respond. Please try again."
+    };
+
+    const firstValidationError = Object.values(payload?.errors || {})[0]?.[0];
     const message =
       payload?.message ||
-      {
-        401: "Please log in to continue.",
-        403: "You do not have permission to perform this action.",
-        404: "The requested resource could not be found.",
-        409: "Email or phone number is already registered.",
-        503: "The service is temporarily unavailable. Please try again."
-      }[response.status] ||
+      firstValidationError ||
+      statusMessages[response.status] ||
       "The request could not be completed. Please try again.";
+
     throw Object.assign(new Error(message), { status: response.status, payload });
   }
 
@@ -494,10 +506,14 @@ export function deletePolicy(id) {
   return request(`/api/admin/policies/${id}`, { method: "DELETE" });
 }
 
-// Users (SUPER_ADMIN only)
+// Users (ADMIN + SUPER_ADMIN; the controller enforces finer rules)
 export function getAdminUsers(search = "") {
   const query = search ? `?search=${encodeURIComponent(search)}` : "";
   return request(`/api/admin/users${query}`);
+}
+
+export function getAdminAvailableRoles() {
+  return request("/api/admin/users/available-roles");
 }
 
 export function createUser(fields) {
@@ -510,6 +526,204 @@ export function updateUser(id, fields) {
 
 export function deleteUser(id) {
   return request(`/api/admin/users/${id}`, { method: "DELETE" });
+}
+
+// ── Admin: business profiles ───────────────────────────────────────
+// Customer and employee profiles are separate from login accounts and from
+// partner identities managed in Financial Management.
+
+function withQuery(path, params) {
+  const query = new URLSearchParams();
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== "" && value !== null && value !== undefined) {
+      query.set(key, String(value));
+    }
+  });
+  const suffix = query.toString();
+  return suffix ? `${path}?${suffix}` : path;
+}
+
+export function getAdminCustomers(params = {}) {
+  return request(withQuery("/api/admin/customers", params));
+}
+
+export function getCustomer(id) {
+  return request(`/api/admin/customers/${id}`);
+}
+
+export function createCustomer(fields) {
+  return request("/api/admin/customers", {
+    method: "POST",
+    body: JSON.stringify(fields),
+  });
+}
+
+export function updateCustomer(id, fields) {
+  return request(`/api/admin/customers/${id}`, {
+    method: "PUT",
+    body: JSON.stringify(fields),
+  });
+}
+
+export function setCustomerStatus(id, status) {
+  return request(`/api/admin/customers/${id}/status`, {
+    method: "PATCH",
+    body: JSON.stringify({ status }),
+  });
+}
+
+export function getAdminEmployees(params = {}) {
+  return request(withQuery("/api/admin/employees", params));
+}
+
+export function getEmployee(id) {
+  return request(`/api/admin/employees/${id}`);
+}
+
+export function createEmployee(fields) {
+  return request("/api/admin/employees", {
+    method: "POST",
+    body: JSON.stringify(fields),
+  });
+}
+
+export function updateEmployee(id, fields) {
+  return request(`/api/admin/employees/${id}`, {
+    method: "PUT",
+    body: JSON.stringify(fields),
+  });
+}
+
+export function changeEmployeeStatus(id, fields) {
+  return request(`/api/admin/employees/${id}/status`, {
+    method: "POST",
+    body: JSON.stringify(fields),
+  });
+}
+
+export function getEmployeeHistory(id) {
+  return request(`/api/admin/employees/${id}/history`);
+}
+
+export function changeEmployeeDesignation(id, designationId) {
+  return request(`/api/admin/employees/${id}/designation`, {
+    method: "PATCH",
+    body: JSON.stringify({ designation_id: designationId })
+  });
+}
+
+// ── Admin: database-driven access control ──────────────────────────
+// These helpers are additive. users.role remains the legacy gate; the new
+// role/permission tables only refine access on the endpoints that declare the
+// `permission` middleware. The UI never decides authorization by itself.
+
+export function getAdminDesignations(params = {}) {
+  return request(withQuery("/api/admin/designations", params));
+}
+
+export function getAdminDesignation(id) {
+  return request(`/api/admin/designations/${id}`);
+}
+
+export function createDesignation(fields) {
+  return request("/api/admin/designations", {
+    method: "POST",
+    body: JSON.stringify(fields)
+  });
+}
+
+export function updateDesignation(id, fields) {
+  return request(`/api/admin/designations/${id}`, {
+    method: "PUT",
+    body: JSON.stringify(fields)
+  });
+}
+
+export function setDesignationActive(id, isActive) {
+  return request(`/api/admin/designations/${id}/active`, {
+    method: "PATCH",
+    body: JSON.stringify({ is_active: isActive })
+  });
+}
+
+export function getAdminRoles(params = {}) {
+  return request(withQuery("/api/admin/roles", params));
+}
+
+export function getAdminRole(id) {
+  return request(`/api/admin/roles/${id}`);
+}
+
+export function createRole(fields) {
+  return request("/api/admin/roles", {
+    method: "POST",
+    body: JSON.stringify(fields)
+  });
+}
+
+export function updateRole(id, fields) {
+  return request(`/api/admin/roles/${id}`, {
+    method: "PUT",
+    body: JSON.stringify(fields)
+  });
+}
+
+export function setRoleActive(id, isActive) {
+  return request(`/api/admin/roles/${id}/active`, {
+    method: "PATCH",
+    body: JSON.stringify({ is_active: isActive })
+  });
+}
+
+export function getRolePermissions(id) {
+  return request(`/api/admin/roles/${id}/permissions`);
+}
+
+export function assignRolePermissions(id, permissionIds) {
+  return request(`/api/admin/roles/${id}/permissions`, {
+    method: "PUT",
+    body: JSON.stringify({ permissions: permissionIds })
+  });
+}
+
+export function getRoleUsers(id) {
+  return request(`/api/admin/roles/${id}/users`);
+}
+
+export function getAdminPermissions(params = {}) {
+  return request(withQuery("/api/admin/permissions", params));
+}
+
+export function createPermission(fields) {
+  return request("/api/admin/permissions", {
+    method: "POST",
+    body: JSON.stringify(fields)
+  });
+}
+
+export function updatePermission(id, fields) {
+  return request(`/api/admin/permissions/${id}`, {
+    method: "PUT",
+    body: JSON.stringify(fields)
+  });
+}
+
+export function setPermissionActive(id, isActive) {
+  return request(`/api/admin/permissions/${id}/active`, {
+    method: "PATCH",
+    body: JSON.stringify({ is_active: isActive })
+  });
+}
+
+export function getUserRoles(id) {
+  return request(`/api/admin/users/${id}/roles`);
+}
+
+export function assignUserRoles(id, roleIds) {
+  return request(`/api/admin/users/${id}/roles`, {
+    method: "PUT",
+    body: JSON.stringify({ roles: roleIds })
+  });
 }
 
 // ── Admin: Home Page Administration (SUPER_ADMIN only) ────────────
@@ -646,12 +860,183 @@ export function getFinanceTransactions(params = {}) {
   return financeRequest(`/api/admin/finance/transactions${qs ? `?${qs}` : ""}`);
 }
 
+// The existing Transactions endpoint serves the consolidated Partner Ledger.
+export function getPartnerLedger(params = {}) {
+  return getFinanceTransactions(params);
+}
+
+export function getFinanceTransaction(id) {
+  return financeRequest(`/api/admin/finance/transactions/${id}`);
+}
+
 export function createFinanceTransaction(fields) {
   return financeWrite("/api/admin/finance/transactions", fields);
 }
 
 export function reverseFinanceTransaction(id, reason) {
   return financeWrite(`/api/admin/finance/transactions/${id}/reverse`, { reason });
+}
+
+// Categories are read from expense_categories, not hardcoded in the form.
+export function getFinanceExpenseCategories() {
+  return financeRequest("/api/admin/finance/partner-expense-categories");
+}
+
+export function getFinancePartnerExpenses(params = {}) {
+  const qs = financeQuery(params);
+  return financeRequest(`/api/admin/finance/partner-expenses${qs ? `?${qs}` : ""}`);
+}
+
+// Used for the WhatsApp deep link so the exact expense opens even when the
+// default list page/filters do not include it.
+export function getFinancePartnerExpense(id) {
+  return financeRequest(`/api/admin/finance/partner-expenses/${id}`);
+}
+
+// TEMPORARY finance testing controls. The write request is Super-Admin-only.
+export function getFinanceTestingSettings() {
+  return financeRequest("/api/admin/finance/testing-settings");
+}
+
+export function updateFinanceTestingSettings(fields) {
+  return financeWrite("/api/admin/finance/testing-settings", fields, "PATCH");
+}
+
+export function createFinancePartnerExpense(fields, attachmentFile) {
+  const body = buildFormData(fields, attachmentFile, "bill_attachment");
+  return financeRequest("/api/admin/finance/partner-expenses", { method: "POST", body });
+}
+
+export function approveFinancePartnerExpense(id, comment = "") {
+  return financeWrite(`/api/admin/finance/partner-expenses/${id}/approve`, comment ? { comment } : {});
+}
+
+export function rejectFinancePartnerExpense(id, reason) {
+  return financeWrite(`/api/admin/finance/partner-expenses/${id}/reject`, { reason });
+}
+
+export function settleFinancePartnerExpense(id, fields) {
+  return financeWrite(`/api/admin/finance/partner-expenses/${id}/settle`, fields);
+}
+
+export function cancelFinancePartnerExpense(id, reason) {
+  return financeWrite(`/api/admin/finance/partner-expenses/${id}/cancel`, reason ? { reason } : {});
+}
+
+export function reverseFinancePartnerExpenseSettlement(settlementId, reason) {
+  return financeWrite(`/api/admin/finance/partner-expense-settlements/${settlementId}/reverse`, { reason });
+}
+
+export function reverseFinancePartnerExpenseLegacy(id, reason) {
+  return financeWrite(`/api/admin/finance/partner-expenses/${id}/reverse`, { reason });
+}
+
+export async function downloadPartnerExpensesExcel(params = {}) {
+  const qs = financeQuery(params);
+  const response = await fetch(`${API_BASE_URL}/api/admin/finance/partner-expenses/export${qs ? `?${qs}` : ""}`, {
+    headers: {
+      Accept: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      ...(getToken() ? { Authorization: `Bearer ${getToken()}` } : {})
+    }
+  });
+
+  if (!response.ok) {
+    let message = "The expense Excel file could not be downloaded. Please try again.";
+    try {
+      const data = await response.json();
+      message = data?.message || message;
+    } catch {
+      // ignore
+    }
+    throw new Error(message);
+  }
+
+  const blob = await response.blob();
+  const disposition = response.headers.get("Content-Disposition") || "";
+  const match = disposition.match(/filename="?([^";]+)"?/i);
+  const filename = match ? match[1] : "SUTANTRA-Expenses.xlsx";
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  URL.revokeObjectURL(url);
+}
+
+export async function previewPartnerExpensesImport(file) {
+  const form = new FormData();
+  form.append("file", file);
+  const response = await fetch(`${API_BASE_URL}/api/admin/finance/partner-expenses/import-preview`, {
+    method: "POST",
+    headers: {
+      Accept: "application/json",
+      ...(getToken() ? { Authorization: `Bearer ${getToken()}` } : {})
+    },
+    body: form
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    throw new Error(data?.message || data?.errors?.file?.[0] || "The Excel file could not be validated. Please try again.");
+  }
+  return data;
+}
+
+export function confirmPartnerExpensesImport(token) {
+  return financeWrite("/api/admin/finance/partner-expenses/import-confirm", { token });
+}
+
+export async function downloadPartnerExpensesImportErrorReport(token) {
+  const response = await fetch(`${API_BASE_URL}/api/admin/finance/partner-expenses/import-error-report/${encodeURIComponent(token)}`, {
+    headers: {
+      Accept: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      ...(getToken() ? { Authorization: `Bearer ${getToken()}` } : {})
+    }
+  });
+  if (!response.ok) {
+    throw new Error("The error report could not be downloaded. Please try again.");
+  }
+  const blob = await response.blob();
+  const disposition = response.headers.get("Content-Disposition") || "";
+  const match = disposition.match(/filename="?([^";]+)"?/i);
+  const filename = match ? match[1] : "SUTANTRA-Expense-Import-Errors.xlsx";
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  URL.revokeObjectURL(url);
+}
+
+// Expense Payments module helpers. These use expense_payments only; expenses
+// are read for identification, approval status and amount.
+export function getExpensePayments(params = {}) {
+  const qs = financeQuery(params);
+  return financeRequest(`/api/admin/finance/expense-payments${qs ? `?${qs}` : ""}`);
+}
+
+export function getExpensePaymentExpense(id) {
+  return financeRequest(`/api/admin/finance/expense-payments/expenses/${id}`);
+}
+
+export function createExpensePayment(fields) {
+  return financeWrite("/api/admin/finance/expense-payments", fields);
+}
+
+export function reverseExpensePayment(id, reason) {
+  return financeWrite(`/api/admin/finance/expense-payments/${id}/reverse`, { reason });
+}
+
+// Backward-compatible aliases for earlier uncommitted Path A helpers.
+export function reimburseFinancePartnerExpense(id, fields) {
+  return settleFinancePartnerExpense(id, fields);
+}
+
+export function reverseFinancePartnerExpense(id, reason) {
+  return reverseFinancePartnerExpenseLegacy(id, reason);
 }
 
 export function getFinanceLoans(params = {}) {

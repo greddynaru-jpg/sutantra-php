@@ -2,21 +2,11 @@ import { useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import { getAdminOrder, updateAdminOrderStatus } from "../../services/api";
 import { formatCurrency } from "../../utils/orderStatus";
+import { formatDateTime } from "../../utils/indianFormat";
 import { CloseIcon, PrinterIcon } from "./AdminOrderActionIcons";
 
 function formatDate(value) {
-  if (!value) return "—";
-  try {
-    return new Date(value).toLocaleString("en-IN", {
-      day: "2-digit",
-      month: "short",
-      year: "numeric",
-      hour: "2-digit",
-      minute: "2-digit"
-    });
-  } catch {
-    return String(value);
-  }
+  return formatDateTime(value) || "—";
 }
 
 function text(value, fallback = "—") {

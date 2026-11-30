@@ -4,12 +4,16 @@ namespace Tests\Feature;
 
 use App\Models\Cart;
 use App\Models\CartItem;
+use App\Models\Customer;
 use App\Models\DeliveryPincode;
 use App\Models\Order;
+use App\Models\Payment;
 use App\Models\Product;
 use App\Models\ProductCategory;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Event;
+use RuntimeException;
 use Tests\TestCase;
 
 class CheckoutTest extends TestCase
@@ -355,5 +359,79 @@ class CheckoutTest extends TestCase
 
         $this->assertDatabaseCount('orders', 0);
         $this->assertDatabaseCount('cart_items', 1);
+    }
+
+    public function test_placing_an_order_links_the_customer_business_profile(): void
+    {
+        $user = User::factory()->create(['phone' => '9876543600']);
+        $product = $this->makeProduct();
+        $this->fillCart($user, [[$product, 1]]);
+        $this->pincode();
+
+        $this->actingAs($user, 'sanctum')
+            ->postJson('/api/orders', $this->address())
+            ->assertCreated();
+
+        $order = Order::query()->firstOrFail();
+
+        $this->assertNotNull($order->customer_id);
+        $this->assertSame($user->id, $order->user_id);
+
+        $customer = Customer::findOrFail($order->customer_id);
+        $this->assertSame($user->id, $customer->user_id);
+        $this->assertSame('Asha Rao', $customer->billing_name);
+        $this->assertSame('12-3, Green Street', $customer->delivery_address);
+        $this->assertMatchesRegularExpression('/^CUS-\d{6}$/', (string) $customer->customer_code);
+    }
+
+    public function test_dummy_payment_placeholder_is_linked_to_the_customer_profile(): void
+    {
+        $user = User::factory()->create(['phone' => '9876543601']);
+        $product = $this->makeProduct();
+        $this->fillCart($user, [[$product, 1]]);
+        $this->pincode();
+
+        $this->actingAs($user, 'sanctum')
+            ->postJson('/api/checkout/pay', ['pincode' => '500001'])
+            ->assertOk()
+            ->assertJsonPath('status', 'PAID')
+            ->assertJsonPath('payment_status', 'PAID');
+
+        $order = Order::query()->firstOrFail();
+        $payment = Payment::query()->firstOrFail();
+
+        $this->assertNotNull($order->customer_id);
+        $this->assertSame($user->id, $order->customer()->firstOrFail()->user_id);
+        $this->assertMatchesRegularExpression('/^ORD-\d{12}[A-Z0-9]{4}$/', (string) $order->order_number);
+        $this->assertMatchesRegularExpression('/^PAY-\d{12}[A-Z0-9]{4}$/', (string) $payment->payment_number);
+        $this->assertSame($order->id, $payment->order_id);
+        $this->assertSame(Payment::STATUS_PAID, $payment->status);
+        $this->assertSame(Order::PAYMENT_PAID, $order->payment_status);
+    }
+
+    public function test_payment_record_failure_rolls_back_order_creation(): void
+    {
+        $user = User::factory()->create(['phone' => '9876543602']);
+        $product = $this->makeProduct();
+        $cart = $this->fillCart($user, [[$product, 1]]);
+        $this->pincode();
+
+        $event = 'eloquent.creating: '.Payment::class;
+        Event::listen($event, static function (): void {
+            throw new RuntimeException('Forced payment record failure.');
+        });
+
+        try {
+            $this->actingAs($user, 'sanctum')
+                ->postJson('/api/checkout/pay', ['pincode' => '500001'])
+                ->assertStatus(500);
+        } finally {
+            Event::forget($event);
+        }
+
+        $this->assertSame(0, Order::query()->count());
+        $this->assertSame(0, Payment::query()->count());
+        $this->assertSame(1, CartItem::query()->where('cart_id', $cart->id)->count());
+        $this->assertSame(Cart::STATUS_ACTIVE, $cart->fresh()->status);
     }
 }

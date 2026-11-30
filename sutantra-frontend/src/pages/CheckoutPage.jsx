@@ -70,6 +70,7 @@ export default function CheckoutPage() {
   const [paying, setPaying] = useState(false);
   const [paymentSuccess, setPaymentSuccess] = useState(false);
   const [paymentRef, setPaymentRef] = useState("");
+  const [paymentNumber, setPaymentNumber] = useState("");
   const [paymentError, setPaymentError] = useState("");
 
   const quoteSeq = useRef(0);
@@ -425,6 +426,7 @@ export default function CheckoutPage() {
     setOrderError("");
 
     let confirmedPaymentRef = paymentRef;
+    let confirmedPaymentNumber = paymentNumber;
 
     if (!paymentSuccess) {
       setPaying(true);
@@ -435,8 +437,10 @@ export default function CheckoutPage() {
           offer_code: appliedOfferCode || undefined
         });
         confirmedPaymentRef = res?.paymentReference || res?.payment_reference || "";
+        confirmedPaymentNumber = res?.paymentNumber || res?.payment_number || "";
         setPaymentSuccess(true);
         setPaymentRef(confirmedPaymentRef);
+        setPaymentNumber(confirmedPaymentNumber);
       } catch (e) {
         const data = e?.data || e?.response?.data;
         if (data?.errors) {
@@ -525,6 +529,7 @@ export default function CheckoutPage() {
               <div><dt>Order number</dt><dd>{order.orderNumber}</dd></div>
               <div><dt>Status</dt><dd>{order.statusDisplayName || order.status}</dd></div>
               <div><dt>Payment</dt><dd>{order.paymentStatusDisplayName || order.paymentStatus}{(order.paymentStatus || "").toUpperCase() !== "PAID" ? " (not collected)" : ""}</dd></div>
+              <div><dt>Payment number</dt><dd>{paymentNumber || "—"}</dd></div>
               <div><dt>Subtotal</dt><dd>{fmt(order.subtotal)}</dd></div>
               <div><dt>Discount</dt><dd>{fmt(order.discountAmount)}</dd></div>
               <div><dt>Delivery</dt><dd>{fmt(order.deliveryCharge)}</dd></div>
@@ -932,6 +937,7 @@ export default function CheckoutPage() {
                 {paymentSuccess && (
                   <p className="checkout-payment-status">
                     Payment successful. Ref: {paymentRef || "-"}
+                    {paymentNumber ? ` · Payment number: ${paymentNumber}` : ""}
                   </p>
                 )}
                 {paymentError && <p className="field-error">{paymentError}</p>}

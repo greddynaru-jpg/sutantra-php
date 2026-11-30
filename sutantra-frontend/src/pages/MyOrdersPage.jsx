@@ -6,26 +6,10 @@ import { DownloadIcon, EyeIcon } from "../components/invoice/InvoiceIcons";
 import { getCatalogOrderStatuses, getCatalogPaymentStatuses, getOrders } from "../services/api";
 import { downloadInvoice } from "../services/invoiceApi";
 import { productImageUrl } from "../utils/mediaHelpers";
+import { formatCurrency, formatDateTime } from "../utils/indianFormat";
 
-function fmt(value) {
-  return `₹${Number(value || 0).toFixed(2)}`;
-}
-
-function formatDate(value) {
-  if (!value) return "";
-  try {
-    const d = new Date(value);
-    return d.toLocaleString("en-IN", {
-      day: "2-digit",
-      month: "short",
-      year: "numeric",
-      hour: "2-digit",
-      minute: "2-digit"
-    });
-  } catch {
-    return value;
-  }
-}
+const fmt = (value) => formatCurrency(value);
+const formatDate = (value) => formatDateTime(value);
 
 function StatusBadge({ status, label }) {
   const s = String(status || "").toUpperCase();

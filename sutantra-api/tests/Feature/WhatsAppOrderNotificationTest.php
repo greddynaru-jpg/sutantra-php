@@ -534,4 +534,46 @@ class WhatsAppOrderNotificationTest extends TestCase
 
         $this->assertDatabaseCount('whatsapp_notifications', 0);
     }
+
+    public function test_otp_request_reports_provider_failure_instead_of_fake_success(): void
+    {
+        Http::fake([
+            'whatsapp.test/*' => Http::response(['error' => 'unavailable'], 503),
+        ]);
+
+        User::factory()->create(['phone' => '9876543211']);
+
+        $this->postJson('/api/auth/request-code', ['identifier' => '9876543211'])
+            ->assertStatus(502)
+            ->assertJsonPath('message', 'We could not send the verification code. Please try again.');
+    }
+
+    public function test_otp_request_reports_missing_whatsapp_configuration(): void
+    {
+        Http::fake();
+
+        config([
+            'services.whatsapp.service_url' => '',
+            'services.whatsapp.api_key' => '',
+            'services.whatsapp.phone_number_id' => '',
+        ]);
+
+        User::factory()->create(['phone' => '9876543212']);
+
+        $this->postJson('/api/auth/request-code', ['identifier' => '9876543212'])
+            ->assertStatus(502)
+            ->assertJsonPath('message', 'We could not send the verification code. Please try again.');
+    }
+
+    public function test_otp_request_reports_unknown_identifier_with_validation_message(): void
+    {
+        Http::fake();
+
+        $this->postJson('/api/auth/request-code', ['identifier' => 'not-registered'])
+            ->assertStatus(422)
+            ->assertJsonPath(
+                'errors.identifier.0',
+                'No account was found for that phone number or email address.'
+            );
+    }
 }

@@ -9,6 +9,7 @@ use App\Models\ProfitAllocation;
 use App\Models\ProfitAllocationPartner;
 use App\Models\ProfitShareRule;
 use App\Models\User;
+use App\Support\IndianFormat;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Collection as EloquentCollection;
 use Illuminate\Support\Facades\DB;
@@ -58,7 +59,8 @@ final class FinanceProfitService
         $revenueMinor = $this->ledger->recognizedRevenueMinor($from, $to);
         $totals = $this->ledger->categoryTotalsMinor($from, $to);
         $expensesMinor = $this->netOutflow($totals, FinanceTransaction::CATEGORY_OPERATING_EXPENSE)
-            + $this->netOutflow($totals, FinanceTransaction::CATEGORY_PARTNER_REIMBURSEMENT);
+            + $this->netOutflow($totals, FinanceTransaction::CATEGORY_PARTNER_REIMBURSEMENT)
+            + $this->ledger->recognizedPartnerExpenseMinor($from, $to);
         $profitMinor = $revenueMinor - $expensesMinor;
 
         if ($profitMinor <= 0) {
@@ -145,7 +147,7 @@ final class FinanceProfitService
                     'partner_id' => $row->partner_id,
                     'category' => FinanceTransaction::CATEGORY_PROFIT_DISTRIBUTION,
                     'amount' => $row->allocated_amount,
-                    'transaction_date' => now()->toDateString(),
+                    'transaction_date' => IndianFormat::todayIso(),
                     'description' => substr(
                         'Profit distribution '.$locked->allocation_number.' ('
                             .$locked->period_start->toDateString().' to '.$locked->period_end->toDateString().')',

@@ -15,7 +15,7 @@ export default function SiteHeader({ showLogin = false }) {
 
   const roleLabel =
     user?.role === "SUPER_ADMIN"
-      ? "Super Admin Dashboard"
+      ? "Business Management System"
       : user?.role === "ADMIN"
         ? "Admin Dashboard"
         : "My Profile";
@@ -50,7 +50,7 @@ export default function SiteHeader({ showLogin = false }) {
       )}
       {user && (
         <div className="header-actions">
-          <Link className="header-login" to={roleHome(user.role)}>{roleLabel}</Link>
+          <Link className="header-login" to={roleHome(user.role)}>{user.name || user.email || roleLabel}</Link>
           <Link className="button button-light" to="/cart" aria-label={`Your cart, ${count} item${count === 1 ? "" : "s"}`}>
             🛒 Cart{count > 0 ? ` (${count})` : ""}
           </Link>

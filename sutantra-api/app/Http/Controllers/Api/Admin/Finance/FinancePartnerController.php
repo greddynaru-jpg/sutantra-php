@@ -28,7 +28,10 @@ class FinancePartnerController extends Controller
             'per_page' => ['nullable', 'integer', 'min:1', 'max:100'],
         ]);
 
-        $query = Partner::query()->with('user:id,name,email,phone');
+        $query = Partner::query()->with([
+            'user:id,name,email,phone',
+            'activeShareRule',
+        ]);
 
         if (isset($data['search']) && $data['search'] !== '') {
             $search = trim($data['search']);
@@ -49,7 +52,7 @@ class FinancePartnerController extends Controller
 
         return response()->json([
             'success' => true,
-            'data' => $partners->items(),
+            'data' => collect($partners->items())->map(fn (Partner $partner) => $this->present($partner))->all(),
             'meta' => [
                 'currentPage' => $partners->currentPage(),
                 'lastPage' => $partners->lastPage(),
@@ -67,7 +70,7 @@ class FinancePartnerController extends Controller
         return response()->json([
             'success' => true,
             'message' => 'Partner created.',
-            'data' => $partner->load('user:id,name,email,phone'),
+            'data' => $this->present($partner),
         ], 201);
     }
 
@@ -75,7 +78,7 @@ class FinancePartnerController extends Controller
     {
         return response()->json([
             'success' => true,
-            'data' => $partner->load('user:id,name,email,phone'),
+            'data' => $this->present($partner),
         ]);
     }
 
@@ -87,7 +90,7 @@ class FinancePartnerController extends Controller
         return response()->json([
             'success' => true,
             'message' => 'Partner updated.',
-            'data' => $partner->load('user:id,name,email,phone'),
+            'data' => $this->present($partner),
         ]);
     }
 
@@ -106,7 +109,25 @@ class FinancePartnerController extends Controller
         return response()->json([
             'success' => true,
             'message' => 'Partner status updated.',
-            'data' => $partner,
+            'data' => $this->present($partner),
+        ]);
+    }
+
+    /**
+     * Keep the existing finance payload shape and add the new identity fields.
+     *
+     * @return array<string, mixed>
+     */
+    private function present(Partner $partner): array
+    {
+        $partner->loadMissing([
+            'user:id,name,email,phone',
+            'activeShareRule',
+        ]);
+
+        return array_merge($partner->toArray(), [
+            'partner_code' => $partner->partner_code,
+            'ownership_percentage' => $partner->currentOwnershipPercentage(),
         ]);
     }
 

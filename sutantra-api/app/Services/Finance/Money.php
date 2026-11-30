@@ -2,43 +2,68 @@
 
 namespace App\Services\Finance;
 
-use InvalidArgumentException;
-
 /**
- * Integer-minor-unit money helper.
+ * Minor-unit money helpers.
  *
- * All finance amounts are stored with two decimal places. Converting to paise
- * and using integer arithmetic avoids floating-point drift when totals are
- * summed or reversed.
+ * All arithmetic is performed on integer paise/cents to avoid binary floating
+ * point rounding. Formatting preserves the database's decimal:2 shape.
  */
 final class Money
 {
-    public static function toMinor(string|int|float $amount): int
+    public static function toMinor(int|float|string|null $amount): int
     {
-        $value = trim((string) $amount);
-
-        if (! preg_match('/^-?\d+(\.\d{1,2})?$/', $value)) {
-            throw new InvalidArgumentException('Invalid money amount.');
+        if ($amount === null || $amount === '') {
+            return 0;
         }
 
-        $negative = str_starts_with($value, '-');
-        $absolute = ltrim($value, '-');
-        $parts = array_pad(explode('.', $absolute, 2), 2, '');
-        $minor = ((int) $parts[0] * 100) + (int) str_pad($parts[1], 2, '0');
+        $normalized = trim((string) $amount);
+
+        if ($normalized === '') {
+            return 0;
+        }
+
+        $negative = str_starts_with($normalized, '-');
+        $normalized = ltrim($normalized, '+-');
+
+        if (! str_contains($normalized, '.')) {
+            $minor = ((int) $normalized) * 100;
+        } else {
+            [$whole, $fraction] = array_pad(explode('.', $normalized, 2), 2, '0');
+            $fraction = substr(str_pad(preg_replace('/\D/', '', $fraction) ?? '0', 2, '0'), 0, 2);
+            $minor = (((int) preg_replace('/\D/', '', $whole)) * 100) + (int) $fraction;
+        }
 
         return $negative ? -$minor : $minor;
     }
 
     public static function fromMinor(int $minor): string
     {
-        $sign = $minor < 0 ? '-' : '';
-        $absolute = abs($minor);
+        $negative = $minor < 0;
+        $minor = abs($minor);
+        $whole = intdiv($minor, 100);
+        $fraction = $minor % 100;
 
-        return sprintf('%s%d.%02d', $sign, intdiv($absolute, 100), $absolute % 100);
+        return ($negative ? '-' : '').$whole.'.'.str_pad((string) $fraction, 2, '0', STR_PAD_LEFT);
     }
 
-    public static function format(string|int|float $amount): string
+    public static function format(int|float|string|null $amount): string
     {
         return self::fromMinor(self::toMinor($amount));
+    }
+
+    public static function add(string|int $a, string|int $b): string
+    {
+        $left = is_int($a) ? $a : self::toMinor($a);
+        $right = is_int($b) ? $b : self::toMinor($b);
+
+        return self::fromMinor($left + $right);
+    }
+
+    public static function subtract(string|int $a, string|int $b): string
+    {
+        $left = is_int($a) ? $a : self::toMinor($a);
+        $right = is_int($b) ? $b : self::toMinor($b);
+
+        return self::fromMinor($left - $right);
     }
 }

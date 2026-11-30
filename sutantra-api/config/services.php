@@ -68,6 +68,24 @@ return [
             'order_confirmed' => env('WHATSAPP_ORDER_CONFIRMED_LANGUAGE', env('WHATSAPP_TEMPLATE_LANGUAGE', 'en')),
             'order_status_update' => env('WHATSAPP_ORDER_STATUS_LANGUAGE', env('WHATSAPP_TEMPLATE_LANGUAGE', 'en')),
         ],
+
+        // Partner Expense approval notification. The approved template is named
+        // in .env; Spring Edge maps body parameters by position, so the order
+        // below is kept in one place for easy provider verification. The final
+        // parameter is a deep link into the authenticated web application.
+        'partner_expense' => [
+            'approval_template' => env('WHATSAPP_EXPENSE_APPROVAL_TEMPLATE', 'sutantra_partner_expense_approval'),
+            'approval_language' => env('WHATSAPP_EXPENSE_APPROVAL_LANGUAGE', env('WHATSAPP_TEMPLATE_LANGUAGE', 'en')),
+            'approval_parameter_order' => [
+                'expense_id',
+                'submitted_by',
+                'date',
+                'category',
+                'description',
+                'amount',
+                'expense_url',
+            ],
+        ],
     ],
 
 ];

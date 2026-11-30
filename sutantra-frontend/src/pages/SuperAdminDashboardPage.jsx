@@ -6,5 +6,5 @@ import AdminDashboardPage from "./AdminDashboardPage";
  * again server-side by the API.
  */
 export default function SuperAdminDashboardPage() {
-  return <AdminDashboardPage title="Super Admin Dashboard" />;
+  return <AdminDashboardPage title="Business Management System" />;
 }

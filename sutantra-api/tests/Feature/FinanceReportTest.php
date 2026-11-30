@@ -125,7 +125,7 @@ class FinanceReportTest extends TestCase
         $content = $response->streamedContent();
 
         $this->assertStringStartsWith("\xEF\xBB\xBF", $content);
-        $this->assertStringContainsString("Section,Line Item,Amount\r\n", $content);
+        $this->assertStringContainsString("Section,Line Item,Amount (₹)\r\n", $content);
         $this->assertStringContainsString("Operating profit,800.00", $content);
         $this->assertStringContainsString('SUTANTRA-PROFIT-AND-LOSS-2026-11-01-to-2026-11-30.csv',
             $response->headers->get('Content-Disposition'));
@@ -260,6 +260,48 @@ class FinanceReportTest extends TestCase
             $this->actingAs($customer, 'sanctum')->getJson($uri)->assertForbidden();
             $this->actingAs($admin, 'sanctum')->getJson($uri)->assertOk();
         }
+    }
+
+    public function test_financial_year_and_quarter_filters_use_april_to_march_boundaries(): void
+    {
+        $superAdmin = $this->superAdmin();
+
+        $this->paidOrder('1000.00', '2026-03-15 10:00:00');
+        $this->paidOrder('500.00', '2026-04-15 10:00:00');
+
+        $this->actingAs($superAdmin, 'sanctum')
+            ->getJson('/api/admin/finance/reports/pnl?financial_year=2026-27')
+            ->assertOk()
+            ->assertJsonPath('summary.recognizedRevenue', '500.00')
+            ->assertJsonPath('financialYear', '2026-27');
+
+        $this->actingAs($superAdmin, 'sanctum')
+            ->getJson('/api/admin/finance/reports/pnl?financial_year=2025-26&quarter=4')
+            ->assertOk()
+            ->assertJsonPath('summary.recognizedRevenue', '1000.00');
+
+        $this->actingAs($superAdmin, 'sanctum')
+            ->getJson('/api/admin/finance/reports/pnl?financial_year=2026-27&quarter=4')
+            ->assertOk()
+            ->assertJsonPath('summary.recognizedRevenue', '0.00');
+    }
+
+    public function test_ledger_export_uses_indian_date_and_number_format(): void
+    {
+        $superAdmin = $this->superAdmin();
+        $account = $this->account();
+
+        $this->postTransaction($superAdmin, $account, FinanceTransaction::CATEGORY_OPERATING_EXPENSE, '100000.00', '2026-11-05');
+
+        $response = $this->actingAs($superAdmin, 'sanctum')
+            ->get('/api/admin/finance/reports/ledger?from=2026-11-01&to=2026-11-30&format=csv')
+            ->assertOk();
+
+        $content = $response->streamedContent();
+
+        $this->assertStringContainsString('05/11/2026', $content);
+        $this->assertStringContainsString('1,00,000.00', $content);
+        $this->assertStringContainsString('Amount (₹)', $content);
     }
 
     public function test_report_period_and_format_are_validated(): void

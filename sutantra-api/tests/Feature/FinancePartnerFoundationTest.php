@@ -230,6 +230,57 @@ class FinancePartnerFoundationTest extends TestCase
         ]);
     }
 
+    public function test_withdrawal_returns_reduce_drawings_and_are_not_operating_expenses(): void
+    {
+        $admin = $this->admin();
+        $partner = $this->partner();
+        $account = $this->account();
+
+        $this->paidOrder('300.00');
+
+        foreach ([
+            [FinanceTransaction::CATEGORY_PARTNER_WITHDRAWAL, '200.00'],
+            [FinanceTransaction::CATEGORY_PARTNER_WITHDRAWAL_RETURN, '50.00'],
+            [FinanceTransaction::CATEGORY_OPERATING_EXPENSE, '20.00'],
+        ] as [$category, $amount]) {
+            $this->actingAs($admin, 'sanctum')
+                ->postJson('/api/admin/finance/transactions', [
+                    'account_id' => $account->id,
+                    'partner_id' => $partner->id,
+                    'category' => $category,
+                    'amount' => $amount,
+                    'transaction_date' => '2026-11-18',
+                    'description' => $category,
+                ])
+                ->assertCreated();
+        }
+
+        $this->actingAs($admin, 'sanctum')
+            ->getJson('/api/admin/finance/overview')
+            ->assertOk()
+            ->assertJsonPath('data.summary.recordedOperatingExpenses', '20.00')
+            ->assertJsonPath('data.summary.operatingProfit', '280.00')
+            ->assertJsonPath('data.summary.partnerWithdrawals', '150.00')
+            ->assertJsonPath('data.summary.withdrawalReturns', '50.00');
+
+        $pnl = $this->actingAs($admin, 'sanctum')
+            ->getJson('/api/admin/finance/reports/pnl?from=2026-11-01&to=2026-11-30')
+            ->assertOk();
+
+        $returnLine = collect($pnl->json('lines'))->firstWhere('lineItem', 'Partner withdrawal returns');
+        $this->assertSame('50.00', $returnLine['amount']);
+        $this->assertSame('20.00', $pnl->json('summary.operatingExpenses'));
+
+        $cashFlow = $this->actingAs($admin, 'sanctum')
+            ->getJson('/api/admin/finance/reports/cash-flow?from=2026-11-01&to=2026-11-30')
+            ->assertOk();
+
+        $this->assertSame('50.00', collect($cashFlow->json('lines'))
+            ->firstWhere('lineItem', 'Partner withdrawal returns received')['amount']);
+        $this->assertSame('-200.00', collect($cashFlow->json('lines'))
+            ->firstWhere('lineItem', 'Partner drawings paid')['amount']);
+    }
+
     public function test_loan_repayment_uses_loan_direction_and_closes_the_loan(): void
     {
         $admin = $this->admin();

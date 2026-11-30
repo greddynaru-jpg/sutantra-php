@@ -2,12 +2,14 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\HasTransactionNumber;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 
 class Payment extends Model
 {
     use HasFactory;
+    use HasTransactionNumber;
 
     public const STATUS_PENDING = 'PENDING';
     public const STATUS_PAID = 'PAID';
@@ -23,6 +25,16 @@ class Payment extends Model
     protected function casts(): array
     {
         return ['amount' => 'decimal:2'];
+    }
+
+    protected function transactionNumberColumn(): string
+    {
+        return 'payment_number';
+    }
+
+    protected function transactionNumberType(): string
+    {
+        return 'payment';
     }
 
     public function order()

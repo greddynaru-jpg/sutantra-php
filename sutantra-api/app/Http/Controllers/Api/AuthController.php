@@ -8,6 +8,7 @@ use App\Http\Requests\Auth\ProfileRequest;
 use App\Http\Requests\Auth\RegisterRequest;
 use App\Http\Requests\Auth\VerificationCodeRequest;
 use App\Http\Resources\UserResource;
+use App\Models\Role;
 use App\Models\User;
 use App\Models\UserOtpVerification;
 use Illuminate\Http\JsonResponse;
@@ -54,11 +55,10 @@ class AuthController extends Controller
 
     /**
      * Step 1 of the login flow ("Get Verification Code"). Validates that the
-     * identifier belongs to a registered account and lets the frontend advance
-     * to the credential screen. No code is generated or sent, and unknown
-     * identifiers are never auto-registered — genuine OTP delivery (e.g.
-     * WhatsApp) will replace this step later. The credential itself is still
-     * verified by login() against the stored password hash.
+     * identifier belongs to a registered account, stores a short-lived code,
+     * and delivers it through the existing WhatsApp provider. Unknown
+     * identifiers are never auto-registered. The second step verifies the code
+     * before issuing a Sanctum token.
      */
     public function requestVerificationCode(VerificationCodeRequest $request): JsonResponse
     {
@@ -85,7 +85,11 @@ class AuthController extends Controller
             ]
         );
 
-        $this->sendVerificationCodeWhatsApp($user, $otp);
+        if (! $this->sendVerificationCodeWhatsApp($user, $otp)) {
+            return response()->json([
+                'message' => 'We could not send the verification code. Please try again.',
+            ], 502);
+        }
 
         return response()->json([
             'message' => 'Verification code requested.',
@@ -173,15 +177,17 @@ class AuthController extends Controller
     /**
      * Send the generated verification code via configured WhatsApp API.
      * OTP is always sent to the registered mobile number from the database.
-     * Failures are handled safely (no credentials/OTP exposure, no response leak).
+     * Failures are logged safely (no credentials/OTP exposure, no response leak)
+     * and reported to the caller so the UI never claims a code was delivered
+     * when it was not.
      */
-    private function sendVerificationCodeWhatsApp(User $user, string $otp): void
+    private function sendVerificationCodeWhatsApp(User $user, string $otp): bool
     {
         try {
             $phone = preg_replace('/\D+/', '', (string) ($user->phone ?? ''));
             if ($phone === '') {
                 Log::warning('WhatsApp verification code not sent: account has no registered mobile number.');
-                return;
+                return false;
             }
 
             // Normalize to WhatsApp recipient format (default India country code for 10-digit local numbers).
@@ -207,7 +213,7 @@ class AuthController extends Controller
 
             if ($phoneNumberId === '' || $apiKey === '' || $serviceUrl === '') {
                 Log::warning('WhatsApp verification code not sent: missing configuration.');
-                return;
+                return false;
             }
 
             // Endpoint: POST {WHATSAPP_SERVICE_URL}/v3/{WHATSAPP_PHONE_NUMBER_ID}/messages
@@ -263,35 +269,56 @@ class AuthController extends Controller
                     'status' => $response->status(),
                     'host' => parse_url($url, PHP_URL_HOST),
                 ]);
-            } else {
-                Log::warning('WhatsApp verification code send failed.', [
-                    'status' => $response->status(),
-                    'host' => parse_url($url, PHP_URL_HOST),
-                    'body' => $safeBody,
-                ]);
+
+                return true;
             }
+
+            Log::warning('WhatsApp verification code send failed.', [
+                'status' => $response->status(),
+                'host' => parse_url($url, PHP_URL_HOST),
+                'body' => $safeBody,
+            ]);
+
+            return false;
         } catch (\Throwable $e) {
             Log::warning('WhatsApp verification code send exception.', [
                 'type' => get_class($e),
                 'message' => mb_substr((string) $e->getMessage(), 0, 300),
             ]);
+
+            return false;
         }
     }
 
     /**
-     * Public self-registration. Always creates a USER role; ADMIN / SUPER_ADMIN
-     * accounts can only be created by an existing administrator.
+     * Public self-registration. The legacy account type stays USER; the
+     * application Customer role is resolved from the roles table by code and
+     * assigned in the same transaction as the account itself.
      */
     public function register(RegisterRequest $request): JsonResponse
     {
-        $user = User::create([
-            'name' => $request->input('name'),
-            'email' => $request->string('email')->lower(),
-            'phone' => $request->string('phone'),
-            'password' => $request->string('password'),
-            'role' => User::ROLE_USER,
-            'is_active' => true,
-        ]);
+        $customerRole = Role::where('code', Role::CUSTOMER)->active()->first();
+
+        if ($customerRole === null) {
+            throw ValidationException::withMessages([
+                'email' => ['Registration is temporarily unavailable. Please try again later.'],
+            ]);
+        }
+
+        $user = DB::transaction(function () use ($request, $customerRole): User {
+            $user = User::create([
+                'name' => $request->input('name'),
+                'email' => $request->string('email')->lower(),
+                'phone' => $request->string('phone'),
+                'password' => $request->string('password'),
+                'role' => User::ROLE_USER,
+                'is_active' => true,
+            ]);
+
+            $user->appRoles()->attach($customerRole->id);
+
+            return $user;
+        });
 
         $token = $user->createToken('sutantra-web')->plainTextToken;
 

@@ -225,6 +225,24 @@ class FinanceProfitAllocationTest extends TestCase
         $this->assertTrue($distributions->every(fn ($row) => $row->direction === FinanceTransaction::DIRECTION_CREDIT));
         $this->assertTrue($distributions->every(fn ($row) => $row->reference_type === ProfitAllocation::class));
 
+        // The ledger shows the non-cash allocation separately from the cash
+        // distribution, so a profit credit is never mistaken for a payment.
+        $profitRows = $this->actingAs($superAdmin, 'sanctum')
+            ->getJson('/api/admin/finance/transactions?type=PROFIT')
+            ->assertOk();
+        $this->assertSame(2, $profitRows->json('meta.total'));
+        $this->assertSame(
+            ['400.00', '400.00'],
+            collect($profitRows->json('data'))->pluck('amount')->sort()->values()->all()
+        );
+        $this->assertTrue(collect($profitRows->json('data'))->every(fn ($row) => $row['sign'] === 1));
+
+        $paymentRows = $this->actingAs($superAdmin, 'sanctum')
+            ->getJson('/api/admin/finance/transactions?type=PAYMENT')
+            ->assertOk();
+        $this->assertSame(2, $paymentRows->json('meta.total'));
+        $this->assertTrue(collect($paymentRows->json('data'))->every(fn ($row) => $row['sign'] === -1));
+
         $this->actingAs($superAdmin, 'sanctum')
             ->getJson('/api/admin/finance/overview')
             ->assertOk()
@@ -249,6 +267,17 @@ class FinanceProfitAllocationTest extends TestCase
         $this->assertSame(2, FinanceTransaction::query()
             ->where('category', FinanceTransaction::CATEGORY_REVERSAL)
             ->count());
+
+        $reversedProfitRows = $this->actingAs($superAdmin, 'sanctum')
+            ->getJson('/api/admin/finance/transactions?type=PROFIT')
+            ->assertOk();
+        $this->assertSame(0, $reversedProfitRows->json('meta.total'));
+
+        $refundRows = $this->actingAs($superAdmin, 'sanctum')
+            ->getJson('/api/admin/finance/transactions?type=REFUND')
+            ->assertOk();
+        $this->assertSame(2, $refundRows->json('meta.total'));
+        $this->assertTrue(collect($refundRows->json('data'))->every(fn ($row) => $row['sign'] === 1));
 
         $this->actingAs($superAdmin, 'sanctum')
             ->getJson('/api/admin/finance/overview')

@@ -6,9 +6,12 @@ use App\Models\FinanceAccount;
 use App\Models\FinanceTransaction;
 use App\Models\Order;
 use App\Models\Partner;
+use App\Models\PartnerExpense;
 use App\Models\PartnerLoan;
+use App\Models\Scopes\ExcludeTestFinanceTransactions;
 use App\Models\ProfitShareRule;
 use App\Models\User;
+use App\Support\IndianFormat;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\DB;
@@ -30,6 +33,8 @@ final class FinanceLedgerService
         FinanceTransaction::CATEGORY_OPERATING_EXPENSE,
         FinanceTransaction::CATEGORY_PARTNER_REIMBURSEMENT,
         FinanceTransaction::CATEGORY_PARTNER_WITHDRAWAL,
+        FinanceTransaction::CATEGORY_PARTNER_WITHDRAWAL_RETURN,
+        FinanceTransaction::CATEGORY_PARTNER_EXPENSE_SETTLEMENT,
         FinanceTransaction::CATEGORY_PARTNER_LOAN_IN,
         FinanceTransaction::CATEGORY_PARTNER_LOAN_OUT,
         FinanceTransaction::CATEGORY_PARTNER_LOAN_REPAYMENT,
@@ -45,9 +50,18 @@ final class FinanceLedgerService
         FinanceTransaction::CATEGORY_CAPITAL_CONTRIBUTION,
         FinanceTransaction::CATEGORY_PARTNER_REIMBURSEMENT,
         FinanceTransaction::CATEGORY_PARTNER_WITHDRAWAL,
+        FinanceTransaction::CATEGORY_PARTNER_WITHDRAWAL_RETURN,
+        FinanceTransaction::CATEGORY_PARTNER_EXPENSE_SETTLEMENT,
         FinanceTransaction::CATEGORY_PROFIT_DISTRIBUTION,
         FinanceTransaction::CATEGORY_PARTNER_LOAN_IN,
         FinanceTransaction::CATEGORY_PARTNER_LOAN_OUT,
+    ];
+
+    /** Internal journal categories; never accepted from client forms. */
+    public const JOURNAL_CATEGORIES = [
+        FinanceTransaction::CATEGORY_PARTNER_EXPENSE_ACCRUAL,
+        FinanceTransaction::CATEGORY_PARTNER_EXPENSE_PAYABLE,
+        FinanceTransaction::CATEGORY_PARTNER_EXPENSE_ADVANCE,
     ];
 
     public function __construct(private readonly FinanceAuditService $audit)
@@ -181,12 +195,17 @@ final class FinanceLedgerService
         if (! in_array($category, $allowed, true)) {
             $this->fail('This role cannot post that transaction category.', 'category');
         }
+        if (in_array($category, self::JOURNAL_CATEGORIES, true)) {
+            $this->fail('Journal entries are created only by the linked business workflow.', 'category');
+        }
 
         $data['category'] = $category;
         $key = $this->idempotencyKey($actor, $data['idempotency_key'] ?? null);
 
         if ($key !== null) {
-            $existing = FinanceTransaction::query()->where('idempotency_key', $key)->first();
+            $existing = FinanceTransaction::withoutGlobalScope(ExcludeTestFinanceTransactions::class)
+                ->where('idempotency_key', $key)
+                ->first();
 
             if ($existing !== null) {
                 return ['transaction' => $existing, 'replayed' => true];
@@ -208,7 +227,9 @@ final class FinanceLedgerService
         } catch (UniqueConstraintViolationException $exception) {
             // A concurrent duplicate lost the race against the unique index.
             if ($key !== null) {
-                $existing = FinanceTransaction::query()->where('idempotency_key', $key)->first();
+                $existing = FinanceTransaction::withoutGlobalScope(ExcludeTestFinanceTransactions::class)
+                ->where('idempotency_key', $key)
+                ->first();
 
                 if ($existing !== null) {
                     return ['transaction' => $existing, 'replayed' => true];
@@ -219,6 +240,245 @@ final class FinanceLedgerService
         }
 
         return ['transaction' => $transaction, 'replayed' => false];
+    }
+
+    /**
+     * Describe the balanced entry that an approved partner expense will post.
+     * No write happens here; the same validation ensures invalid rows are never
+     * posted blindly.
+     *
+     * @return array<string, mixed>
+     */
+    public function planPartnerExpensePosting(PartnerExpense $expense): array
+    {
+        $expense->loadMissing(['partner:id,name', 'account:id,name,is_active', 'transaction:id,category']);
+        $partner = $expense->partner;
+
+        // Legacy Path A already recognized this expense through a cash posting.
+        // Re-journalising it would duplicate an existing accounting entry.
+        if ($expense->transaction?->category === FinanceTransaction::CATEGORY_PARTNER_REIMBURSEMENT) {
+            $this->fail('This legacy expense already has an accounting posting.', 'expense');
+        }
+        $amountMinor = Money::toMinor($expense->amount);
+
+        if (! in_array($expense->status, PartnerExpense::RECOGNIZED_STATUSES, true)) {
+            $this->fail('Only an approved partner expense can be posted to the ledger.', 'expense');
+        }
+        if ($amountMinor <= 0) {
+            $this->fail('The expense amount must be greater than zero before posting.', 'amount');
+        }
+        if ($partner === null) {
+            $this->fail('The submitting partner record is required for accounting posting.', 'partner_id');
+        }
+
+        $category = trim((string) $expense->expense_category);
+        if ($category === '') {
+            $this->fail('Expense category is required for accounting posting.', 'expense_category');
+        }
+
+        $fundedBy = strtoupper(trim((string) ($expense->funded_by ?: PartnerExpense::FUNDED_BY_PARTNER)));
+        if (! in_array($fundedBy, PartnerExpense::FUNDED_BY_OPTIONS, true)) {
+            $this->fail('The expense payment source is not recognized for accounting posting.', 'funded_by');
+        }
+
+        $expenseAccount = 'Operating Expenses - '.strtoupper($category);
+        $group = 'PEX-'.$expense->id;
+        $date = $expense->expense_date?->toDateString() ?: IndianFormat::todayIso();
+        $sourceReference = trim((string) ($expense->reference ?: '')) !== ''
+            ? trim((string) $expense->reference)
+            : 'PE-'.$expense->id;
+
+        $common = [
+            'category' => FinanceTransaction::CATEGORY_PARTNER_EXPENSE_ACCRUAL,
+            'direction' => FinanceTransaction::DIRECTION_DEBIT,
+            'partner_id' => null,
+            'account_id' => null,
+            'ledger_account' => $expenseAccount,
+            'is_cash_effect' => false,
+        ];
+
+        if ($fundedBy === PartnerExpense::FUNDED_BY_PARTNER) {
+            $treatment = 'PARTNER_PAYABLE';
+            $creditCategory = FinanceTransaction::CATEGORY_PARTNER_EXPENSE_PAYABLE;
+            $creditAccount = 'Partner Payable - '.$partner->name;
+            $creditPartnerId = $partner->id;
+            $creditAccountId = null;
+            $isCashEffect = false;
+        } elseif ($fundedBy === PartnerExpense::FUNDED_BY_BUSINESS_BANK) {
+            $account = $this->postingAccount($expense);
+            $treatment = 'BUSINESS_BANK';
+            $creditCategory = FinanceTransaction::CATEGORY_PARTNER_EXPENSE_ACCRUAL;
+            $creditAccount = $account->name;
+            $creditPartnerId = null;
+            $creditAccountId = $account->id;
+            // The bank leg is a real cash outflow; the expense leg is not.
+            $isCashEffect = true;
+        } else {
+            $this->postingAccount($expense); // Validate the recorded advance source.
+            $treatment = 'BUSINESS_ADVANCE';
+            $creditCategory = FinanceTransaction::CATEGORY_PARTNER_EXPENSE_ADVANCE;
+            $creditAccount = 'Partner Advance - '.$partner->name;
+            $creditPartnerId = $partner->id;
+            $creditAccountId = null;
+            $isCashEffect = false;
+        }
+
+        return [
+            'expense_id' => $expense->id,
+            'group_id' => $group,
+            'amount' => Money::fromMinor($amountMinor),
+            'amount_minor' => $amountMinor,
+            'date' => $date,
+            'description' => substr('Partner expense #'.$expense->id.': '.$expense->description, 0, 255),
+            'source_reference' => substr($sourceReference, 0, 100),
+            'treatment' => $treatment,
+            'funded_by' => $fundedBy,
+            'is_test' => (bool) $expense->is_test,
+            'debit' => array_merge($common, [
+                'counter_account' => $creditAccount,
+                'category' => FinanceTransaction::CATEGORY_PARTNER_EXPENSE_ACCRUAL,
+            ]),
+            'credit' => [
+                'category' => $creditCategory,
+                'direction' => FinanceTransaction::DIRECTION_CREDIT,
+                'partner_id' => $creditPartnerId,
+                'account_id' => $creditAccountId,
+                'ledger_account' => $creditAccount,
+                'counter_account' => $expenseAccount,
+                'is_cash_effect' => $isCashEffect,
+            ],
+        ];
+    }
+
+    /**
+     * Post the two balanced legs once and link them back to the expense.
+     * Approval already committed before this method is called, so a posting
+     * failure is recorded on the expense for review.
+     *
+     * @return array{debit: FinanceTransaction, credit: FinanceTransaction, replayed: bool}
+     */
+    public function postPartnerExpenseApproval(PartnerExpense $expense, User $actor): array
+    {
+        $plan = $this->planPartnerExpensePosting($expense);
+        $existing = $this->postedJournalForExpense($expense->id);
+
+        if ($existing !== null) {
+            $this->markExpensePosted($expense, $plan['group_id']);
+            return array_merge($existing, ['replayed' => true]);
+        }
+
+        try {
+            $result = DB::transaction(function () use ($plan, $expense, $actor) {
+                $debit = $this->insertJournalEntry($plan, $actor, FinanceTransaction::JOURNAL_DEBIT);
+                $credit = $this->insertJournalEntry($plan, $actor, FinanceTransaction::JOURNAL_CREDIT);
+
+                $this->markExpensePosted($expense, $plan['group_id']);
+                $this->audit->record(
+                    'PARTNER_EXPENSE_POSTED',
+                    'partner_expense',
+                    $expense->id,
+                    $actor,
+                    null,
+                    [
+                        'posting_group_id' => $plan['group_id'],
+                        'is_test' => (bool) $plan['is_test'],
+                        'treatment' => $plan['treatment'],
+                        'amount' => $plan['amount'],
+                        'debit_account' => $plan['debit']['ledger_account'],
+                        'credit_account' => $plan['credit']['ledger_account'],
+                    ]
+                );
+
+                return ['debit' => $debit, 'credit' => $credit, 'replayed' => false];
+            });
+        } catch (UniqueConstraintViolationException $exception) {
+            // A concurrent approval lost the race on posting_key.
+            $existing = $this->postedJournalForExpense($expense->id);
+            if ($existing !== null) {
+                $this->markExpensePosted($expense, $plan['group_id']);
+                return array_merge($existing, ['replayed' => true]);
+            }
+            throw $exception;
+        }
+
+        return $result;
+    }
+
+    /**
+     * @return array{debit: FinanceTransaction, credit: FinanceTransaction}|null
+     */
+    private function postedJournalForExpense(int $expenseId): ?array
+    {
+        $rows = FinanceTransaction::withoutGlobalScope(ExcludeTestFinanceTransactions::class)
+            ->where('reference_type', PartnerExpense::class)
+            ->where('reference_id', $expenseId)
+            ->where('is_journal', true)
+            ->get()
+            ->keyBy('journal_role');
+
+        $debit = $rows->get(FinanceTransaction::JOURNAL_DEBIT);
+        $credit = $rows->get(FinanceTransaction::JOURNAL_CREDIT);
+
+        return $debit !== null && $credit !== null
+            ? ['debit' => $debit, 'credit' => $credit]
+            : null;
+    }
+
+    /**
+     * @param  array<string, mixed>  $plan
+     */
+    private function insertJournalEntry(array $plan, User $actor, string $role): FinanceTransaction
+    {
+        $leg = $plan[$role === FinanceTransaction::JOURNAL_DEBIT ? 'debit' : 'credit'];
+
+        return $this->insertTransaction([
+            'account_id' => $leg['account_id'],
+            'partner_id' => $leg['partner_id'],
+            'category' => $leg['category'],
+            'direction' => $leg['direction'],
+            'amount' => $plan['amount'],
+            'transaction_date' => $plan['date'],
+            'description' => $plan['description'],
+            'reference_type' => PartnerExpense::class,
+            'reference_id' => $plan['expense_id'],
+            'posting_key' => $plan['group_id'].':'.$role,
+            'journal_group_id' => $plan['group_id'],
+            'journal_role' => $role,
+            'ledger_account' => $leg['ledger_account'],
+            'counter_account' => $leg['counter_account'],
+            'source_reference' => $plan['source_reference'],
+            'is_cash_effect' => $leg['is_cash_effect'],
+            'is_journal' => true,
+            'is_test' => (bool) ($plan['is_test'] ?? false),
+        ], $actor);
+    }
+
+    private function postingAccount(PartnerExpense $expense): FinanceAccount
+    {
+        $account = $expense->account;
+        if ($account === null || ! $account->is_active) {
+            $this->fail('An active finance account is required for this payment source.', 'account_id');
+        }
+        return $account;
+    }
+
+    private function markExpensePosted(PartnerExpense $expense, string $groupId): void
+    {
+        $postedGroup = FinanceTransaction::withoutGlobalScope(ExcludeTestFinanceTransactions::class)
+            ->where('reference_type', PartnerExpense::class)
+            ->where('reference_id', $expense->id)
+            ->where('is_journal', true)
+            ->value('journal_group_id');
+
+        if ($expense->posting_status === PartnerExpense::POSTING_POSTED
+            && (string) $postedGroup === $groupId) {
+            return;
+        }
+
+        $expense->forceFill([
+            'posting_status' => PartnerExpense::POSTING_POSTED,
+            'posting_error' => null,
+        ])->save();
     }
 
     /**
@@ -233,22 +493,31 @@ final class FinanceLedgerService
         if ($original->category === FinanceTransaction::CATEGORY_REVERSAL) {
             $this->fail('A reversal cannot itself be reversed.', 'transaction');
         }
+        if ($original->is_journal) {
+            $this->fail('A balanced journal entry cannot be reversed one leg at a time.', 'transaction');
+        }
 
         // Deterministic key: repeated requests for the same original return the
         // same compensating row, even if the client sends no key of its own.
         $key = 'reverse:'.$original->id;
-        $existing = FinanceTransaction::query()->where('idempotency_key', $key)->first();
+        $existing = FinanceTransaction::withoutGlobalScope(ExcludeTestFinanceTransactions::class)
+                ->where('idempotency_key', $key)
+                ->first();
 
         if ($existing !== null) {
             return $existing;
         }
 
-        if (FinanceTransaction::query()->where('reversal_of_id', $original->id)->exists()) {
+        if (FinanceTransaction::withoutGlobalScope(ExcludeTestFinanceTransactions::class)
+                ->where('reversal_of_id', $original->id)
+                ->exists()) {
             $this->fail('This transaction has already been reversed.', 'transaction');
         }
 
         return DB::transaction(function () use ($original, $actor, $reason, $key) {
-            if (FinanceTransaction::query()->where('reversal_of_id', $original->id)->exists()) {
+            if (FinanceTransaction::withoutGlobalScope(ExcludeTestFinanceTransactions::class)
+                ->where('reversal_of_id', $original->id)
+                ->exists()) {
                 $this->fail('This transaction has already been reversed.', 'transaction');
             }
 
@@ -260,11 +529,12 @@ final class FinanceLedgerService
                     ? FinanceTransaction::DIRECTION_CREDIT
                     : FinanceTransaction::DIRECTION_DEBIT,
                 'amount' => $original->amount,
-                'transaction_date' => now()->toDateString(),
+                'transaction_date' => IndianFormat::todayIso(),
                 'description' => substr('Reversal of '.$original->transaction_number.': '.$original->description, 0, 255),
                 'reference_type' => FinanceTransaction::class,
                 'reference_id' => $original->id,
                 'reversal_of_id' => $original->id,
+                'is_test' => (bool) $original->is_test,
                 'reversal_reason' => $reason,
                 'idempotency_key' => $key,
             ], $actor);
@@ -328,7 +598,7 @@ final class FinanceLedgerService
                     ? FinanceTransaction::DIRECTION_DEBIT
                     : FinanceTransaction::DIRECTION_CREDIT,
                 'amount' => $loan->principal,
-                'transaction_date' => $loan->started_on?->toDateString() ?? now()->toDateString(),
+                'transaction_date' => $loan->started_on?->toDateString() ?? IndianFormat::todayIso(),
                 'description' => 'Loan '.$loan->loan_number.' principal',
                 'reference_type' => PartnerLoan::class,
                 'reference_id' => $loan->id,
@@ -581,7 +851,12 @@ final class FinanceLedgerService
     public function accountBalanceMinorAt(FinanceAccount $account, ?string $asOf = null): int
     {
         $balance = Money::toMinor($account->opening_balance);
-        $query = $account->transactions()->where('status', FinanceTransaction::STATUS_POSTED);
+        // Non-cash journal legs (expense accrual, partner payable, advances)
+        // must not be counted as movements of this bank/cash account. The bank
+        // leg of a business-bank-paid expense keeps is_cash_effect=true.
+        $query = $account->transactions()
+            ->where('status', FinanceTransaction::STATUS_POSTED)
+            ->where('is_cash_effect', true);
 
         if ($asOf !== null && $asOf !== '') {
             $query->whereDate('transaction_date', '<=', $asOf);
@@ -601,7 +876,8 @@ final class FinanceLedgerService
     public function categoryTotalsMinor(?string $from = null, ?string $to = null, ?int $partnerId = null): array
     {
         $query = FinanceTransaction::query()
-            ->where('status', FinanceTransaction::STATUS_POSTED);
+            ->where('status', FinanceTransaction::STATUS_POSTED)
+            ->where('is_cash_effect', true);
 
         if ($partnerId !== null) {
             $query->where('partner_id', $partnerId);
@@ -703,6 +979,7 @@ final class FinanceLedgerService
             case FinanceTransaction::CATEGORY_REVENUE_RECEIPT:
             case FinanceTransaction::CATEGORY_CAPITAL_CONTRIBUTION:
             case FinanceTransaction::CATEGORY_PARTNER_LOAN_IN:
+            case FinanceTransaction::CATEGORY_PARTNER_WITHDRAWAL_RETURN:
                 $data['direction'] = FinanceTransaction::DIRECTION_DEBIT;
                 break;
 
@@ -710,6 +987,7 @@ final class FinanceLedgerService
             case FinanceTransaction::CATEGORY_OPERATING_EXPENSE:
             case FinanceTransaction::CATEGORY_PARTNER_REIMBURSEMENT:
             case FinanceTransaction::CATEGORY_PARTNER_WITHDRAWAL:
+            case FinanceTransaction::CATEGORY_PARTNER_EXPENSE_SETTLEMENT:
             case FinanceTransaction::CATEGORY_PROFIT_DISTRIBUTION:
             case FinanceTransaction::CATEGORY_PARTNER_LOAN_OUT:
                 $data['direction'] = FinanceTransaction::DIRECTION_CREDIT;
@@ -769,13 +1047,30 @@ final class FinanceLedgerService
      */
     private function insertTransaction(array $data, User $actor): FinanceTransaction
     {
-        $data['transaction_number'] = $this->number('FT');
         $data['amount'] = Money::format($data['amount']);
-        $data['transaction_date'] = ($data['transaction_date'] ?? null) ?: now()->toDateString();
+        $data['transaction_date'] = ($data['transaction_date'] ?? null) ?: IndianFormat::todayIso();
         $data['status'] = FinanceTransaction::STATUS_POSTED;
         $data['created_by'] = $actor->id;
 
-        $transaction = FinanceTransaction::create($data);
+        $attempts = 0;
+
+        while (true) {
+            $attempts++;
+            $data['transaction_number'] = $this->number('FT');
+
+            try {
+                $transaction = FinanceTransaction::create($data);
+
+                break;
+            } catch (UniqueConstraintViolationException $exception) {
+                // Numbers are random within the current second, so a burst of
+                // posts can collide. Retry with a fresh number; an idempotency
+                // race is still resolved by createTransaction() afterwards.
+                if ($attempts >= 5) {
+                    throw $exception;
+                }
+            }
+        }
 
         $this->audit->record(
             'TRANSACTION_POSTED',
@@ -837,7 +1132,7 @@ final class FinanceLedgerService
     {
         $now = CarbonImmutable::now('Asia/Kolkata');
 
-        return $prefix.$now->format('ymd').$now->format('His').strtoupper(bin2hex(random_bytes(2)));
+        return $prefix.$now->format('ymd').$now->format('His').strtoupper(bin2hex(random_bytes(4)));
     }
 
     private function fail(string $message, string $field): never
@@ -874,6 +1169,8 @@ final class FinanceLedgerService
         return $transaction->only([
             'transaction_number', 'account_id', 'partner_id', 'category', 'direction',
             'amount', 'transaction_date', 'description', 'reference_type', 'reference_id',
+            'journal_group_id', 'journal_role', 'ledger_account', 'counter_account',
+            'source_reference', 'is_cash_effect', 'is_journal',
             'status', 'reversal_of_id', 'reversal_reason',
         ]);
     }
@@ -898,5 +1195,165 @@ final class FinanceLedgerService
             'rule_key', 'partner_id', 'share_percentage', 'effective_from',
             'effective_to', 'is_active',
         ]);
+    }
+
+    // ── Partner expense subledger helpers ─────────────────────────────
+
+    /**
+     * Recognized partner-paid operating expenses from the accrual-lite
+     * expenses subledger (approved/posted, not pending/rejected).
+     *
+     * Legacy Path A rows that already posted a PARTNER_REIMBURSEMENT cash ledger
+     * transaction are excluded to avoid double counting that historical expense.
+     */
+    public function recognizedPartnerExpenseMinor(?string $from = null, ?string $to = null, ?int $partnerId = null): int
+    {
+        $query = PartnerExpense::query()
+            ->with('transaction:id,category')
+            ->where('is_test', false)
+            ->whereIn('status', PartnerExpense::RECOGNIZED_STATUSES);
+
+        if ($partnerId !== null) {
+            $query->where('partner_id', $partnerId);
+        }
+
+        if ($from !== null && $from !== '') {
+            $query->whereDate('expense_date', '>=', $from);
+        }
+
+        if ($to !== null && $to !== '') {
+            $query->whereDate('expense_date', '<=', $to);
+        }
+
+        $total = 0;
+
+        foreach ($query->get(['amount', 'finance_transaction_id']) as $expense) {
+            if ($this->isLegacyReimbursedExpenseRow($expense)) {
+                continue;
+            }
+            $total += Money::toMinor($expense->amount);
+        }
+
+        return $total;
+    }
+
+    /**
+     * Outstanding partner payable from recognized partner expenses, net of
+     * recorded settlements (and reversals). Excludes pending, rejected and
+     * cancelled rows. Amounts are in integer minor units.
+     */
+    public function partnerExpensePayableMinor(?int $partnerId = null, ?string $asOf = null): int
+    {
+        $query = PartnerExpense::query()
+            ->with('transaction:id,category')
+            ->withSum(
+                ['settlements as active_settled_amount' => fn ($q) => $q
+                    ->where('status', 'APPROVED')
+                    ->whereNull('reversal_transaction_id')],
+                'amount'
+            )
+            ->where('is_test', false)
+            ->whereIn('status', array_merge(
+                PartnerExpense::RECOGNIZED_STATUSES,
+                [PartnerExpense::STATUS_REIMBURSED]
+            ));
+
+        if ($partnerId !== null) {
+            $query->where('partner_id', $partnerId);
+        }
+
+        if ($asOf !== null && $asOf !== '') {
+            $query->whereDate('expense_date', '<=', $asOf);
+        }
+
+        $total = 0;
+
+        foreach ($query->get(['id', 'partner_id', 'amount', 'status', 'finance_transaction_id']) as $expense) {
+            if ($this->isLegacyReimbursedExpenseRow($expense)) {
+                continue;
+            }
+            $total += $expense->outstandingAmountMinor();
+        }
+
+        return $total;
+    }
+
+    /**
+     * @return array<int, array<string, mixed>>
+     */
+    public function partnerExpensePayableSummaries(): array
+    {
+        $expenses = PartnerExpense::query()
+            ->with('transaction:id,category')
+            ->withSum(
+                ['settlements as active_settled_amount' => fn ($q) => $q
+                    ->where('status', 'APPROVED')
+                    ->whereNull('reversal_transaction_id')],
+                'amount'
+            )
+            ->where('is_test', false)
+            ->whereIn('status', array_merge(
+                PartnerExpense::RECOGNIZED_STATUSES,
+                [PartnerExpense::STATUS_REIMBURSED]
+            ))
+            ->get(['id', 'partner_id', 'amount', 'status', 'finance_transaction_id']);
+
+        $grouped = [];
+        foreach ($expenses as $expense) {
+            if ($this->isLegacyReimbursedExpenseRow($expense)) {
+                continue;
+            }
+
+            $id = (int) $expense->partner_id;
+            $grouped[$id] ??= ['recognized' => 0, 'settled' => 0, 'outstanding' => 0];
+            $grouped[$id]['recognized'] += Money::toMinor($expense->amount);
+            $grouped[$id]['settled'] += $expense->settledAmountMinor();
+            $grouped[$id]['outstanding'] += $expense->outstandingAmountMinor();
+        }
+
+        $result = [];
+        foreach ($grouped as $partnerId => $row) {
+            $partner = Partner::query()->find($partnerId);
+            $result[] = [
+                'partnerId' => $partnerId,
+                'partnerName' => $partner?->name,
+                'recognizedExpenses' => Money::fromMinor($row['recognized']),
+                'settledAmount' => Money::fromMinor($row['settled']),
+                'outstandingPayable' => Money::fromMinor($row['outstanding']),
+            ];
+        }
+
+        usort($result, static fn (array $a, array $b): int => strcmp((string) $a['partnerName'], (string) $b['partnerName']));
+
+        return $result;
+    }
+
+    /**
+     * Count of partner expenses awaiting approval by another active partner.
+     */
+    public function pendingPartnerExpenseApprovalCount(?int $excludePartnerId = null): int
+    {
+        $query = PartnerExpense::query()
+            ->where('is_test', false)
+            ->whereIn('status', PartnerExpense::PENDING_STATUSES);
+        if ($excludePartnerId !== null) {
+            $query->where('partner_id', '!=', $excludePartnerId);
+        }
+        return $query->count();
+    }
+
+    private function isLegacyReimbursedExpenseRow(PartnerExpense $expense): bool
+    {
+        if ($expense->finance_transaction_id === null) {
+            return false;
+        }
+
+        $category = $expense->relationLoaded('transaction')
+            ? $expense->transaction?->category
+            : FinanceTransaction::withoutGlobalScope(ExcludeTestFinanceTransactions::class)
+                ->whereKey($expense->finance_transaction_id)
+                ->value('category');
+
+        return $category === FinanceTransaction::CATEGORY_PARTNER_REIMBURSEMENT;
     }
 }

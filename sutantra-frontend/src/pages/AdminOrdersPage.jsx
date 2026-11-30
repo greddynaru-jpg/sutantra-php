@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import AdminLayout from "../components/AdminLayout";
+import IndianDateInput from "../components/IndianDateInput";
 import { EyeIcon, PrinterIcon } from "../components/admin/AdminOrderActionIcons";
 import AdminOrderModal from "../components/admin/AdminOrderModal";
 import {
@@ -11,6 +12,7 @@ import {
 } from "../components/admin/OrderCharts";
 import { getAdminOrders, getAdminOrdersAnalytics, getAdminOrderStatuses, getAdminPaymentStatuses } from "../services/api";
 import { formatCount, formatCurrency, statusTone } from "../utils/orderStatus";
+import { formatDateTime, todayIso } from "../utils/indianFormat";
 
 const PERIODS = [
   { value: "daily", label: "Daily" },
@@ -31,26 +33,6 @@ const EMPTY_SUMMARY = {
   cancelledOrderValue: 0,
   averageOrderValue: 0
 };
-
-function todayIso() {
-  return new Date().toISOString().slice(0, 10);
-}
-
-function formatDate(value) {
-  if (!value) return "";
-
-  try {
-    return new Date(value).toLocaleString("en-IN", {
-      day: "2-digit",
-      month: "short",
-      year: "numeric",
-      hour: "2-digit",
-      minute: "2-digit"
-    });
-  } catch {
-    return value;
-  }
-}
 
 function StatusBadge({ code, label, tone, inactive }) {
   return (
@@ -397,7 +379,7 @@ export default function AdminOrdersPage() {
             {(period === "daily" || period === "weekly") && (
               <label className="admin-orders-date-field">
                 <span>{period === "daily" ? "Date" : "Week containing"}</span>
-                <input type="date" value={anchor} onChange={(event) => chooseAnchor(event.target.value)} />
+                <IndianDateInput value={anchor} onChange={chooseAnchor} />
               </label>
             )}
 
@@ -430,24 +412,22 @@ export default function AdminOrdersPage() {
               <>
                 <label className="admin-orders-date-field">
                   <span>From</span>
-                  <input
-                    type="date"
+                  <IndianDateInput
                     value={customFrom}
                     max={customTo || undefined}
-                    onChange={(event) => {
-                      setCustomFrom(event.target.value);
+                    onChange={(value) => {
+                      setCustomFrom(value);
                       setPage(1);
                     }}
                   />
                 </label>
                 <label className="admin-orders-date-field">
                   <span>To</span>
-                  <input
-                    type="date"
+                  <IndianDateInput
                     value={customTo}
                     min={customFrom || undefined}
-                    onChange={(event) => {
-                      setCustomTo(event.target.value);
+                    onChange={(value) => {
+                      setCustomTo(value);
                       setPage(1);
                     }}
                   />
@@ -750,7 +730,7 @@ export default function AdminOrdersPage() {
                       return (
                         <tr key={order.id}>
                           <td className="admin-cell-strong">{order.orderNumber || order.order_number}</td>
-                          <td>{formatDate(order.createdAt || order.created_at)}</td>
+                          <td>{formatDateTime(order.createdAt || order.created_at)}</td>
                           <td>
                             <div>{order.customerName || order.customer_name}</div>
                             <div className="admin-cell-muted">

@@ -1,0 +1,90 @@
+<?php
+
+namespace App\Services\Identification;
+
+use Carbon\Carbon;
+use Illuminate\Support\Facades\DB;
+use RuntimeException;
+
+/**
+ * Centralized timestamp-based number generator for transaction data.
+ *
+ * Numbers are checked against the relevant database columns before being
+ * returned. The unique indexes on those columns are the final guard, and the
+ * caller can safely retry generation if a genuine insert-time collision
+ * surfaces.
+ */
+final class TransactionNumberService
+{
+    private const SUFFIX_ALPHABET = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+
+    public function generateOrderNumber(): string
+    {
+        return $this->generate('order');
+    }
+
+    public function generateExpenseNumber(): string
+    {
+        return $this->generate('expense');
+    }
+
+    public function generatePaymentNumber(): string
+    {
+        return $this->generate('payment');
+    }
+
+    /**
+     * Check whether a candidate number already exists. Payment numbers are
+     * validated across both payment tables so PAY identifiers never overlap.
+     */
+    public function isNumberUsed(string $type, string $number): bool
+    {
+        return match ($type) {
+            'order' => DB::table('orders')->where('order_number', $number)->exists(),
+            'expense' => DB::table('expenses')->where('expense_number', $number)->exists(),
+            'payment' => DB::table('payments')->where('payment_number', $number)->exists()
+                || DB::table('expense_payments')->where('payment_number', $number)->exists(),
+            default => throw new RuntimeException("Unknown transaction identification type [{$type}]."),
+        };
+    }
+
+    private function generate(string $type): string
+    {
+        $prefix = (string) config("identification.transactions.prefixes.{$type}");
+        $stamp = Carbon::now($this->timezone())->format($this->timestampFormat());
+        $attempts = max(1, (int) config('identification.transactions.generation_attempts', 10));
+
+        for ($attempt = 0; $attempt < $attempts; $attempt++) {
+            $number = $prefix.$stamp.$this->randomSuffix();
+
+            if (! $this->isNumberUsed($type, $number)) {
+                return $number;
+            }
+        }
+
+        throw new RuntimeException("Unable to generate a unique {$prefix} identification number.");
+    }
+
+    private function randomSuffix(): string
+    {
+        $length = max(1, (int) config('identification.transactions.suffix_length', 4));
+        $alphabetLength = strlen(self::SUFFIX_ALPHABET);
+        $suffix = '';
+
+        for ($i = 0; $i < $length; $i++) {
+            $suffix .= self::SUFFIX_ALPHABET[random_int(0, $alphabetLength - 1)];
+        }
+
+        return $suffix;
+    }
+
+    private function timezone(): string
+    {
+        return (string) config('identification.transactions.timezone', 'Asia/Kolkata');
+    }
+
+    private function timestampFormat(): string
+    {
+        return (string) config('identification.transactions.timestamp_format', 'ymdHis');
+    }
+}

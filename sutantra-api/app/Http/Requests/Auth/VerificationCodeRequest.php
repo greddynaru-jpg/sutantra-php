@@ -7,9 +7,9 @@ use Illuminate\Foundation\Http\FormRequest;
 /**
  * Step 1 of the two-step login flow: the "Get Verification Code" request.
  *
- * Only the identifier (registered email OR phone) is validated here. No code is
- * generated or sent — WhatsApp / OTP delivery will be added in a later phase,
- * and this request is where that logic will live.
+ * Only the identifier (registered email OR phone) is validated here. Code
+ * generation, storage and WhatsApp delivery are performed by the shared
+ * AuthController endpoint after this request passes validation.
  */
 class VerificationCodeRequest extends FormRequest
 {

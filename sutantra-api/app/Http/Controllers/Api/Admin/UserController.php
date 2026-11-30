@@ -5,9 +5,11 @@ namespace App\Http\Controllers\Api\Admin;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Admin\UserRequest;
 use App\Http\Resources\UserResource;
+use App\Models\Role;
 use App\Models\User;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 
 /**
  * User management (ADMIN + SUPER_ADMIN).
@@ -25,7 +27,14 @@ class UserController extends Controller
 {
     public function index(Request $request): JsonResponse
     {
-        $query = User::query()->orderBy('id');
+        $query = User::query()
+            ->with([
+                'appRoles:id,code,name',
+                'customer:id,user_id,customer_code,status',
+                'employee:id,user_id,employee_code,designation,employment_status',
+                'partner:id,user_id,partner_code,status',
+            ])
+            ->orderBy('id');
 
         if ($request->filled('role')) {
             $query->where('role', $request->string('role'));
@@ -54,16 +63,28 @@ class UserController extends Controller
             ], 403);
         }
 
-        $user = User::create([
-            'name' => $request->filled('name') ? trim((string) $request->input('name')) : null,
-            'email' => strtolower(trim((string) $request->input('email'))),
-            'phone' => trim((string) $request->input('phone')),
-            'password' => (string) $request->input('password'),
-            'role' => (string) $request->input('role'),
-            'is_active' => $request->has('is_active') ? $request->boolean('is_active') : true,
-        ]);
+        if ($response = $this->rejectPrivilegedApplicationRoles($request)) {
+            return $response;
+        }
 
-        return (new UserResource($user))->response()->setStatusCode(201);
+        $user = DB::transaction(function () use ($request): User {
+            $user = User::create([
+                'name' => $request->filled('name') ? trim((string) $request->input('name')) : null,
+                'email' => strtolower(trim((string) $request->input('email'))),
+                'phone' => trim((string) $request->input('phone')),
+                'password' => (string) $request->input('password'),
+                'role' => (string) $request->input('role'),
+                'is_active' => $request->has('is_active') ? $request->boolean('is_active') : true,
+            ]);
+
+            if ($request->filled('role_ids')) {
+                $user->syncAppRoles($request->input('role_ids'));
+            }
+
+            return $user;
+        });
+
+        return (new UserResource($user->load('appRoles')))->response()->setStatusCode(201);
     }
 
     public function update(UserRequest $request, User $user): JsonResponse
@@ -71,6 +92,10 @@ class UserController extends Controller
         $actor = $request->user();
         $newRole = (string) $request->input('role');
         $newActive = $request->has('is_active') ? $request->boolean('is_active') : $user->is_active;
+
+        if ($response = $this->rejectPrivilegedApplicationRoles($request)) {
+            return $response;
+        }
 
         // An ADMIN may only manage customer accounts, may not change any
         // password and may not grant a privileged role (§4, §5).
@@ -114,22 +139,50 @@ class UserController extends Controller
             ], 422);
         }
 
-        $user->name = $request->filled('name') ? trim((string) $request->input('name')) : null;
-        $user->email = strtolower(trim((string) $request->input('email')));
-        $user->phone = trim((string) $request->input('phone'));
-        $user->role = $newRole;
+        DB::transaction(function () use ($request, $user, $newRole, $newActive): void {
+            $user->name = $request->filled('name') ? trim((string) $request->input('name')) : null;
+            $user->email = strtolower(trim((string) $request->input('email')));
+            $user->phone = trim((string) $request->input('phone'));
+            $user->role = $newRole;
 
-        if ($request->filled('password')) {
-            $user->password = (string) $request->input('password');
+            if ($request->filled('password')) {
+                $user->password = (string) $request->input('password');
+            }
+
+            if ($request->has('is_active')) {
+                $user->is_active = $newActive;
+            }
+
+            $user->save();
+
+            if ($request->filled('role_ids')) {
+                $user->syncAppRoles($request->input('role_ids'));
+            }
+        });
+
+        return (new UserResource($user->fresh()->load('appRoles')))->response();
+    }
+
+    /**
+     * Non-super administrators may only assign the default Customer role.
+     * The active-role existence check already lives in UserRequest.
+     */
+    private function rejectPrivilegedApplicationRoles(Request $request): ?JsonResponse
+    {
+        if (! $request->filled('role_ids') || $request->user()->isSuperAdmin()) {
+            return null;
         }
 
-        if ($request->has('is_active')) {
-            $user->is_active = $newActive;
+        $customerRole = Role::where('code', Role::CUSTOMER)->active()->first();
+        $requestedIds = array_values(array_unique(array_map('intval', (array) $request->input('role_ids'))));
+
+        if ($customerRole === null || array_diff($requestedIds, [$customerRole->id])) {
+            return response()->json([
+                'message' => 'Only a super administrator can assign privileged application roles.',
+            ], 403);
         }
 
-        $user->save();
-
-        return (new UserResource($user->fresh()))->response();
+        return null;
     }
 
     public function destroy(Request $request, User $user): JsonResponse

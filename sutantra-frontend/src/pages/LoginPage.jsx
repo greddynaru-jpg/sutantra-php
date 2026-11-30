@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import Brand from "../components/Brand";
 import { useAuth, roleHome } from "../contexts/AuthContext";
@@ -17,25 +17,35 @@ export default function LoginPage() {
   const [code, setCode] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const notice = location.state?.message;
+  const [requestNotice, setRequestNotice] = useState("");
+  const requestInFlight = useRef(false);
+  const notice = location.state?.message || requestNotice;
 
   // Step 1: validate the identifier, then reveal the credential screen.
   async function requestCode(event) {
     event.preventDefault();
+    if (requestInFlight.current) return;
+
     setError("");
+    setRequestNotice("");
     if (!identifier.trim()) {
       setError("Please enter your phone number or email address.");
       return;
     }
 
+    requestInFlight.current = true;
     setBusy(true);
     try {
-      await requestVerificationCode(identifier.trim());
+      const response = await requestVerificationCode(identifier.trim());
+      setRequestNotice(
+        response?.message || "Verification code sent to your registered WhatsApp number."
+      );
       setCode("");
       setStep("credential");
     } catch (requestError) {
       setError(requestError.message || "Unable to continue. Please try again.");
     } finally {
+      requestInFlight.current = false;
       setBusy(false);
     }
   }
@@ -62,6 +72,7 @@ export default function LoginPage() {
 
   function backToIdentifier() {
     setError("");
+    setRequestNotice("");
     setCode("");
     setStep("identifier");
   }

@@ -2,12 +2,14 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\HasTransactionNumber;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 
 class Order extends Model
 {
     use HasFactory;
+    use HasTransactionNumber;
 
     public const STATUS_CREATED = 'CREATED';
     public const STATUS_CONFIRMED = 'CONFIRMED';
@@ -21,7 +23,7 @@ class Order extends Model
     public const PAYMENT_REFUNDED = 'REFUNDED';
 
     protected $fillable = [
-        'order_number', 'user_id', 'status', 'payment_status',
+        'order_number', 'user_id', 'customer_id', 'status', 'payment_status',
         'subtotal', 'discount_amount', 'delivery_charge', 'tax_amount', 'total_amount',
         'currency', 'customer_name', 'customer_phone', 'customer_email', 'delivery_address',
     ];
@@ -37,9 +39,24 @@ class Order extends Model
         ];
     }
 
+    protected function transactionNumberColumn(): string
+    {
+        return 'order_number';
+    }
+
+    protected function transactionNumberType(): string
+    {
+        return 'order';
+    }
+
     public function user()
     {
         return $this->belongsTo(User::class);
+    }
+
+    public function customer()
+    {
+        return $this->belongsTo(Customer::class, 'customer_id');
     }
 
     public function items()

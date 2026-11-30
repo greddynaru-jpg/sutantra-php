@@ -47,8 +47,16 @@ class FinanceOverviewController extends Controller
 
         $recognizedRevenue = $this->ledger->recognizedRevenueMinor();
         $operatingExpenses = $netOutflow(FinanceTransaction::CATEGORY_OPERATING_EXPENSE)
-            + $netOutflow(FinanceTransaction::CATEGORY_PARTNER_REIMBURSEMENT);
+            + $netOutflow(FinanceTransaction::CATEGORY_PARTNER_REIMBURSEMENT)
+            + $this->ledger->recognizedPartnerExpenseMinor();
         $operatingProfit = $recognizedRevenue - $operatingExpenses;
+
+        $partnerPayables = $this->ledger->partnerExpensePayableSummaries();
+        $pendingExpenseApprovals = $this->ledger->pendingPartnerExpenseApprovalCount();
+        $outstandingPartnerExpensePayableMinor = 0;
+        foreach ($partnerPayables as $row) {
+            $outstandingPartnerExpensePayableMinor += Money::toMinor($row['outstandingPayable']);
+        }
 
         $accountBalances = FinanceAccount::query()
             ->orderBy('name')
@@ -102,6 +110,9 @@ class FinanceOverviewController extends Controller
                 'ruleKey' => $rule->rule_key,
             ]);
 
+        $netDrawings = $netOutflow(FinanceTransaction::CATEGORY_PARTNER_WITHDRAWAL)
+            - $netInflow(FinanceTransaction::CATEGORY_PARTNER_WITHDRAWAL_RETURN);
+
         return response()->json([
             'success' => true,
             'data' => [
@@ -115,14 +126,19 @@ class FinanceOverviewController extends Controller
                     'refunds' => Money::fromMinor($netOutflow(FinanceTransaction::CATEGORY_REFUND)),
                     'capitalContributions' => Money::fromMinor($netInflow(FinanceTransaction::CATEGORY_CAPITAL_CONTRIBUTION)),
                     'partnerReimbursements' => Money::fromMinor($netOutflow(FinanceTransaction::CATEGORY_PARTNER_REIMBURSEMENT)),
-                    'partnerWithdrawals' => Money::fromMinor($netOutflow(FinanceTransaction::CATEGORY_PARTNER_WITHDRAWAL)),
+                    'partnerExpenseSettlements' => Money::fromMinor($netOutflow(FinanceTransaction::CATEGORY_PARTNER_EXPENSE_SETTLEMENT)),
+                    'partnerWithdrawals' => Money::fromMinor($netDrawings),
+                    'withdrawalReturns' => Money::fromMinor($netInflow(FinanceTransaction::CATEGORY_PARTNER_WITHDRAWAL_RETURN)),
                     'profitDistributions' => Money::fromMinor($netOutflow(FinanceTransaction::CATEGORY_PROFIT_DISTRIBUTION)),
                     'loanPrincipalReceived' => Money::fromMinor($netInflow(FinanceTransaction::CATEGORY_PARTNER_LOAN_IN)),
                     'loanPrincipalGiven' => Money::fromMinor($netOutflow(FinanceTransaction::CATEGORY_PARTNER_LOAN_OUT)),
+                    'outstandingPartnerExpensePayables' => Money::fromMinor($outstandingPartnerExpensePayableMinor),
+                    'pendingPartnerExpenseApprovals' => $pendingExpenseApprovals,
                 ],
-                'basisNote' => 'Operating profit is recognized paid revenue minus recorded operating expenses. Loan principal, capital, drawings and distributions are reported separately and are not expenses.',
+                'basisNote' => 'Operating profit is recognized paid revenue minus recorded and recognized operating expenses (including approved partner-paid expenses). Approved partner expenses create payable without cash movement; settlements are separate cash outflows, not expenses. Withdrawals are net of returns; pending/rejected expenses are excluded from finalized totals.',
                 'accountBalances' => $accountBalances,
                 'partnerLoans' => $this->ledger->loanSummaries(),
+                'partnerExpensePayables' => $partnerPayables,
                 'activeProfitShares' => $activeRules,
                 'recentTransactions' => $recent,
             ],
