@@ -379,9 +379,7 @@ final class PartnerExpenseImportExportService
         $newRange = 'A'.$newStart.':'.$lastColLetter.$newEnd;
         $sheet->getStyle($newRange)->getFill()->setFillType(Fill::FILL_SOLID)->getStartColor()->setRGB('E2F0D9');
 
-        // All expense data columns are editable in Excel. Backend validation enforces integrity on import.
-        $sheet->getProtection()->setSheet(false);
-
+        // All expense data columns are editable in Excel. No worksheet/cell protection is applied.
         $sheet->setCellValue('A'.($newEnd + 2), 'Instructions: All expense data fields are editable in Excel. Existing records and prepared new rows can be edited. For new rows, leave Expense Number blank (system-generated on successful import). Required fields: Expense Type, Expense Category, Expense Date, Description, Amount; Partner Name is required for PARTNER expenses. Dates: dd/mm/yyyy. Amount: positive number. Do not change headings or column order. Backend validation will reject invalid, duplicate, or tampered records on upload.');
         $sheet->mergeCells('A'.($newEnd + 2).':'.$lastColLetter.($newEnd + 2));
         $sheet->getStyle('A'.($newEnd + 2))->getFont()->setItalic(true)->getColor()->setRGB('444444');
