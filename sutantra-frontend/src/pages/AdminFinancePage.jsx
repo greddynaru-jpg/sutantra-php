@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import AdminLayout from "../components/AdminLayout";
 import IndianDateInput from "../components/IndianDateInput";
@@ -220,7 +220,11 @@ export default function AdminFinancePage() {
   const [testingForm, setTestingForm] = useState(null);
   const [expenses, setExpenses] = useState([]);
   const [expenseMeta, setExpenseMeta] = useState(null);
+  const [expenseLoading, setExpenseLoading] = useState(false);
   const [expenseFilters, setExpenseFilters] = useState({ partner_id: "", status: "", from: "", to: "", page: 1 });
+  // Ignore responses from older Partner Expenses filter requests so a slow
+  // request cannot overwrite newer results when filters change rapidly.
+  const expenseRequestRef = useRef(0);
   const [viewExpenseId, setViewExpenseId] = useState(null);
   const [deepLinkExpense, setDeepLinkExpense] = useState(null);
   const [expenseImport, setExpenseImport] = useState({ open: false, file: null, preview: null, busy: false, confirming: false, error: "" });
@@ -288,6 +292,30 @@ export default function AdminFinancePage() {
     }
   }
 
+  async function loadExpenseList(filters) {
+    const requestId = ++expenseRequestRef.current;
+    setExpenseLoading(true);
+    setError("");
+    try {
+      const response = await getFinancePartnerExpenses({
+        partner_id: filters.partner_id,
+        status: filters.status,
+        from: filters.from,
+        to: filters.to,
+        page: filters.page,
+        per_page: 20
+      });
+      if (requestId !== expenseRequestRef.current) return;
+      setExpenses(response.data || []);
+      setExpenseMeta(response.meta || null);
+    } catch (loadError) {
+      if (requestId !== expenseRequestRef.current) return;
+      setError(loadError.message || "Unable to load partner expenses.");
+    } finally {
+      if (requestId === expenseRequestRef.current) setExpenseLoading(false);
+    }
+  }
+
   async function load(nextTab = tab, params = {}) {
     setLoading(true);
     setError("");
@@ -307,19 +335,17 @@ export default function AdminFinancePage() {
         setTransactions(response.data || []);
         setTransactionMeta(response.meta || null);
       } else if (nextTab === "expenses") {
-        const [response, settingsResponse] = await Promise.all([
-          getFinancePartnerExpenses({
-            partner_id: params.partner_id || expenseFilters.partner_id,
-            status: params.status || expenseFilters.status,
-            from: params.from || expenseFilters.from,
-            to: params.to || expenseFilters.to,
-            page: params.page || expenseFilters.page,
-            per_page: 20
-          }),
+        const nextFilters = {
+          partner_id: params.partner_id ?? expenseFilters.partner_id,
+          status: params.status ?? expenseFilters.status,
+          from: params.from ?? expenseFilters.from,
+          to: params.to ?? expenseFilters.to,
+          page: params.page ?? expenseFilters.page
+        };
+        const [, settingsResponse] = await Promise.all([
+          loadExpenseList(nextFilters),
           getFinanceTestingSettings()
         ]);
-        setExpenses(response.data || []);
-        setExpenseMeta(response.meta || null);
         setTestingSettings(settingsResponse.data || null);
         setTestingForm({
           environment: settingsResponse.data?.environment || "PRODUCTION",
@@ -809,16 +835,25 @@ export default function AdminFinancePage() {
     }
   }
 
-  function applyExpenseFilters(event) {
-    event.preventDefault();
-    setExpenseFilters((current) => ({ ...current, page: 1 }));
-    load("expenses", { ...expenseFilters, page: 1 });
+  function updateExpenseFilters(patch) {
+    const next = { ...expenseFilters, ...patch, page: 1 };
+    setExpenseFilters(next);
+    loadExpenseList(next);
+  }
+
+  // The shared date control never emits an empty value, so Reset is the only
+  // way to clear date filters and refresh the list.
+  function resetExpenseFilters() {
+    updateExpenseFilters({ partner_id: "", status: "", from: "", to: "" });
   }
 
   function changeExpensePage(direction) {
-    const nextPage = Math.max(1, (expenseFilters.page || 1) + direction);
-    setExpenseFilters((current) => ({ ...current, page: nextPage }));
-    load("expenses", { ...expenseFilters, page: nextPage });
+    const next = {
+      ...expenseFilters,
+      page: Math.max(1, (expenseFilters.page || 1) + direction)
+    };
+    setExpenseFilters(next);
+    loadExpenseList(next);
   }
 
   async function retire(rule) {
@@ -893,9 +928,17 @@ export default function AdminFinancePage() {
   const activeExpense = expenses.find((expense) => expense.id === viewExpenseId)
     || (deepLinkExpense?.id === viewExpenseId ? deepLinkExpense : null);
 
+  const hasActiveExpenseFilters = Boolean(
+    expenseFilters.partner_id
+      || expenseFilters.status
+      || expenseFilters.from
+      || expenseFilters.to
+      || (expenseFilters.page || 1) > 1
+  );
+
   return (
     <AdminLayout
-      title="Financial Management"
+      title={tab === "expenses" ? "Expenses" : "Financial Management"}
       actions={actionButton()}
     >
       {error && <div className="notice error" role="alert">{error}</div>}
@@ -1308,16 +1351,24 @@ export default function AdminFinancePage() {
       {tab === "expenses" && (
         <div className="admin-tab-panel">
           <section className="admin-panel fin-expense-filter-panel">
-            <h2>Filter partner expenses</h2>
-            <form className="admin-form-grid fin-filter-grid fin-expense-filter-grid" onSubmit={applyExpenseFilters}>
+            <div className="fin-expense-filter-head">
+              <h2>Filter partner expenses</h2>
+              <div className="fin-expense-filter-head-actions">
+                {expenseLoading ? (
+                  <span className="fin-muted" role="status" aria-live="polite">Updating…</span>
+                ) : null}
+                <button className="button button-light button-small" type="button" disabled={!hasActiveExpenseFilters} onClick={resetExpenseFilters}>Reset</button>
+              </div>
+            </div>
+            <div className="admin-form-grid fin-filter-grid fin-expense-filter-grid">
               <label className="admin-label">Partner
-                <select value={expenseFilters.partner_id} onChange={(event) => setExpenseFilters({ ...expenseFilters, partner_id: event.target.value })}>
+                <select value={expenseFilters.partner_id} onChange={(event) => updateExpenseFilters({ partner_id: event.target.value })}>
                   <option value="">All partners</option>
                   {partners.map((partner) => <option key={partner.id} value={partner.id}>{partner.name}</option>)}
                 </select>
               </label>
               <label className="admin-label">Status
-                <select value={expenseFilters.status} onChange={(event) => setExpenseFilters({ ...expenseFilters, status: event.target.value })}>
+                <select value={expenseFilters.status} onChange={(event) => updateExpenseFilters({ status: event.target.value })}>
                   <option value="">All statuses</option>
                   <option value="DRAFT">Draft (legacy)</option>
                   <option value="SUBMITTED">Submitted</option>
@@ -1331,15 +1382,38 @@ export default function AdminFinancePage() {
                 </select>
               </label>
               <label className="admin-label">From
-                <IndianDateInput max={expenseFilters.to || undefined} value={expenseFilters.from} onChange={(value) => setExpenseFilters({ ...expenseFilters, from: value })} />
+                <div className="fin-expense-date-field">
+                  <IndianDateInput max={expenseFilters.to || undefined} value={expenseFilters.from} onChange={(value) => updateExpenseFilters({ from: value })} />
+                  {expenseFilters.from ? (
+                    <button
+                      className="fin-expense-date-clear"
+                      type="button"
+                      aria-label="Clear from date"
+                      title="Clear from date"
+                      onClick={() => updateExpenseFilters({ from: "" })}
+                    >
+                      ×
+                    </button>
+                  ) : null}
+                </div>
               </label>
               <label className="admin-label">To
-                <IndianDateInput min={expenseFilters.from || undefined} value={expenseFilters.to} onChange={(value) => setExpenseFilters({ ...expenseFilters, to: value })} />
+                <div className="fin-expense-date-field">
+                  <IndianDateInput min={expenseFilters.from || undefined} value={expenseFilters.to} onChange={(value) => updateExpenseFilters({ to: value })} />
+                  {expenseFilters.to ? (
+                    <button
+                      className="fin-expense-date-clear"
+                      type="button"
+                      aria-label="Clear to date"
+                      title="Clear to date"
+                      onClick={() => updateExpenseFilters({ to: "" })}
+                    >
+                      ×
+                    </button>
+                  ) : null}
+                </div>
               </label>
-              <div className="admin-label admin-label-inline">
-                <button className="button button-outline" type="submit">Apply filters</button>
-              </div>
-            </form>
+            </div>
           </section>
 
           <section className="admin-panel fin-test-controls">

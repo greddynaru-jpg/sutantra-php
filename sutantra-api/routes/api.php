@@ -12,11 +12,13 @@ use App\Http\Controllers\Api\Admin\Finance\FinanceLoanController;
 use App\Http\Controllers\Api\Admin\Finance\FinanceOverviewController;
 use App\Http\Controllers\Api\Admin\Finance\FinancePartnerController;
 use App\Http\Controllers\Api\Admin\Finance\PartnerExpenseController;
+use App\Http\Controllers\Api\Admin\Finance\PartnerTransactionController;
 use App\Http\Controllers\Api\Admin\Finance\FinanceProfitAllocationController;
 use App\Http\Controllers\Api\Admin\Finance\FinanceReportController;
 use App\Http\Controllers\Api\Admin\Finance\FinanceShareRuleController;
 use App\Http\Controllers\Api\Admin\Finance\FinanceTestingSettingController;
 use App\Http\Controllers\Api\Admin\Finance\FinanceTransactionController;
+use App\Http\Controllers\Api\Admin\Finance\OrderRefundController;
 use App\Http\Controllers\Api\Admin\OrderController as AdminOrderController;
 use App\Http\Controllers\Api\Admin\OrderStatusController as AdminOrderStatusController;
 use App\Http\Controllers\Api\Admin\PaymentStatusController as AdminPaymentStatusController;
@@ -114,6 +116,7 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::post('/checkout/pay', [CheckoutController::class, 'pay']);
     Route::post('/orders', [CheckoutController::class, 'store']);
     Route::get('/orders', [OrderController::class, 'index']);
+    Route::post('/orders/{order}/cancel', [OrderController::class, 'cancel']);
     Route::get('/orders/{order}', [OrderController::class, 'show']);
     // Invoice endpoints use distinct names so the existing WhatsApp invoice-link
     // check for Route::has('orders.invoice') remains false and unchanged.
@@ -277,6 +280,15 @@ Route::middleware('auth:sanctum')->prefix('admin')->group(function () {
             Route::get('/transactions/{transaction}', [FinanceTransactionController::class, 'show']);
             Route::post('/transactions', [FinanceTransactionController::class, 'store']);
 
+            // Order Refunds: orders and payments stay untouched. The eligible
+            // order routes must precede /order-refunds/{refund} so "orders" is
+            // never bound as a refund id.
+            Route::get('/order-refunds/orders', [OrderRefundController::class, 'eligibleOrders']);
+            Route::get('/order-refunds/orders/{order}', [OrderRefundController::class, 'eligibleOrder']);
+            Route::get('/order-refunds', [OrderRefundController::class, 'index']);
+            Route::get('/order-refunds/{refund}', [OrderRefundController::class, 'show']);
+            Route::post('/order-refunds', [OrderRefundController::class, 'store']);
+
             // TEMPORARY finance testing controls. Readable by finance admins;
             // the write route below is Super-Admin-only.
             Route::get('/testing-settings', [FinanceTestingSettingController::class, 'show']);
@@ -306,6 +318,24 @@ Route::middleware('auth:sanctum')->prefix('admin')->group(function () {
             Route::get('/expense-payments/expenses/{expense}', [ExpensePaymentController::class, 'show']);
             Route::post('/expense-payments', [ExpensePaymentController::class, 'store']);
             Route::post('/expense-payments/{payment}/reverse', [ExpensePaymentController::class, 'reverse']);
+
+            // Partner Transactions: one module, three workflows (contribution,
+            // withdrawal, reimbursement). Static routes precede the bound one.
+            Route::get('/partner-transactions/options', [PartnerTransactionController::class, 'options']);
+            Route::get('/partner-transactions/eligible-expenses', [PartnerTransactionController::class, 'eligibleExpenses']);
+            Route::get('/partner-transactions/partner-history', [PartnerTransactionController::class, 'partnerHistory']);
+            Route::get('/partner-transactions/reimbursement-summary', [PartnerTransactionController::class, 'reimbursementSummary']);
+            Route::get('/partner-transactions/reimbursements/payments', [PartnerTransactionController::class, 'reimbursementPayments']);
+            Route::post('/partner-transactions/reimbursements/payments/{payment}/cancel', [PartnerTransactionController::class, 'cancelReimbursementPayment']);
+            Route::get('/partner-transactions', [PartnerTransactionController::class, 'index']);
+            Route::post('/partner-transactions/contributions', [PartnerTransactionController::class, 'storeContribution']);
+            Route::post('/partner-transactions/withdrawals', [PartnerTransactionController::class, 'storeWithdrawal']);
+            Route::post('/partner-transactions/reimbursements', [PartnerTransactionController::class, 'storeReimbursement']);
+            Route::get('/partner-transactions/{transaction}', [PartnerTransactionController::class, 'show']);
+            Route::get('/partner-transactions/{transaction}/payments', [PartnerTransactionController::class, 'payments']);
+            Route::post('/partner-transactions/{transaction}/approve', [PartnerTransactionController::class, 'approve']);
+            Route::post('/partner-transactions/{transaction}/reject', [PartnerTransactionController::class, 'reject']);
+            Route::post('/partner-transactions/{transaction}/payments', [PartnerTransactionController::class, 'storePayment']);
 
             Route::get('/loans', [FinanceLoanController::class, 'index']);
             Route::get('/loans/{loan}', [FinanceLoanController::class, 'show']);
@@ -365,6 +395,12 @@ Route::middleware('auth:sanctum')->prefix('admin')->group(function () {
             Route::patch('/accounts/{account}/active', [FinanceAccountController::class, 'setActive']);
 
             Route::post('/transactions/{transaction}/reverse', [FinanceTransactionController::class, 'reverse']);
+
+            // Only a Super Admin may complete a refund; completion updates
+            // order_refunds only and never posts to finance_transactions.
+            Route::post('/order-refunds/{refund}/complete', [OrderRefundController::class, 'complete']);
+            Route::post('/order-refunds/{refund}/fail', [OrderRefundController::class, 'fail']);
+            Route::post('/order-refunds/{refund}/cancel', [OrderRefundController::class, 'cancel']);
 
             // TEMPORARY: Super-Admin-only write access to the testing controls.
             Route::match(['put', 'patch'], '/testing-settings', [FinanceTestingSettingController::class, 'update']);

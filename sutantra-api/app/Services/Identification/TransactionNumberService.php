@@ -33,6 +33,26 @@ final class TransactionNumberService
         return $this->generate('payment');
     }
 
+    public function generateRefundNumber(): string
+    {
+        // Refund, partner transaction and partner payment identifiers use a
+        // separator before the random suffix. Existing order/expense/payment
+        // formats are unchanged.
+        return $this->generate('refund', '-');
+    }
+
+    public function generatePartnerTransactionNumber(): string
+    {
+        // Partner transactions use PTR-<timestamp>-<suffix>.
+        return $this->generate('partner_transaction', '-');
+    }
+
+    public function generatePartnerTransactionPaymentNumber(): string
+    {
+        // Partner transaction payments use PTP-<timestamp>-<suffix>.
+        return $this->generate('partner_transaction_payment', '-');
+    }
+
     /**
      * Check whether a candidate number already exists. Payment numbers are
      * validated across both payment tables so PAY identifiers never overlap.
@@ -44,18 +64,25 @@ final class TransactionNumberService
             'expense' => DB::table('expenses')->where('expense_number', $number)->exists(),
             'payment' => DB::table('payments')->where('payment_number', $number)->exists()
                 || DB::table('expense_payments')->where('payment_number', $number)->exists(),
+            'refund' => DB::table('order_refunds')->where('refund_number', $number)->exists(),
+            'partner_transaction' => DB::table('partner_transactions')
+                ->where('transaction_number', $number)
+                ->exists(),
+            'partner_transaction_payment' => DB::table('partner_transaction_payments')
+                ->where('payment_number', $number)
+                ->exists(),
             default => throw new RuntimeException("Unknown transaction identification type [{$type}]."),
         };
     }
 
-    private function generate(string $type): string
+    private function generate(string $type, string $separator = ''): string
     {
         $prefix = (string) config("identification.transactions.prefixes.{$type}");
         $stamp = Carbon::now($this->timezone())->format($this->timestampFormat());
         $attempts = max(1, (int) config('identification.transactions.generation_attempts', 10));
 
         for ($attempt = 0; $attempt < $attempts; $attempt++) {
-            $number = $prefix.$stamp.$this->randomSuffix();
+            $number = $prefix.$stamp.$separator.$this->randomSuffix();
 
             if (! $this->isNumberUsed($type, $number)) {
                 return $number;

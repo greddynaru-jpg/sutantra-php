@@ -319,6 +319,21 @@
   font-size: 12px;
 }
 
+.ep-filter-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.ep-spinner.ep-spinner-sm {
+  width: 12px;
+  height: 12px;
+  border-width: 2px;
+}
+
 .ep-filter-form {
   align-items: end;
   gap: 6px 10px;

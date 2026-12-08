@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { roleHome, useAuth } from "../contexts/AuthContext";
 import Brand from "./Brand";
+import UserGreeting from "./UserGreeting";
 
 /**
  * Shared chrome for the admin / super-admin area.
@@ -125,6 +126,20 @@ export const ADMIN_NAV_GROUPS = [
       { to: "/admin/finance?tab=transactions", title: "Transactions", note: "Post and reverse ledger entries.", query: { tab: "transactions" } },
       { to: "/admin/finance?tab=expenses", title: "Expenses", note: "Approve, settle and reverse partner expenses.", query: { tab: "expenses" } },
       { to: "/admin/expense-payments", title: "Expense Payments", note: "Record and track payments against approved expenses." },
+      { to: "/admin/order-refunds", title: "Order Refunds", note: "Record and confirm customer refunds." },
+      {
+        id: "partner-transactions",
+        to: "/admin/partner-transactions",
+        title: "Partner Transactions",
+        note: "Record contributions, withdrawals and reimbursements.",
+        children: [
+          { to: "/admin/partner-transactions?tab=all", title: "All Transactions", query: { tab: "all" }, isDefault: true, exact: true },
+          { to: "/admin/partner-transactions?tab=contributions", title: "Contributions", query: { tab: "contributions" }, exact: true },
+          { to: "/admin/partner-transactions?tab=withdrawals", title: "Withdrawals", query: { tab: "withdrawals" }, exact: true },
+          { to: "/admin/partner-transactions/reimbursements", title: "Reimbursements", exact: true },
+          { to: "/admin/partner-transactions?tab=history", title: "Partner-wise History", query: { tab: "history" }, exact: true }
+        ]
+      },
       { to: "/admin/finance?tab=partners", title: "Partners", note: "Manage partner profiles and status.", query: { tab: "partners" } },
       { to: "/admin/finance?tab=accounts", title: "Accounts", note: "Maintain cash, bank and wallet accounts.", query: { tab: "accounts" } },
       { to: "/admin/finance?tab=loans", title: "Partner Loans", note: "Track money lent to or received from partners.", query: { tab: "loans" } },
@@ -147,9 +162,13 @@ function resolveItems(group, isSuper, dashboardPath) {
     .map((item) => (item.dashboard ? { ...item, to: dashboardPath } : item));
 }
 
+function navItemKey(item) {
+  return item.id || item.to;
+}
+
 function isPathActive(pathname, item, search = "") {
   const itemPath = item.to.split("?")[0];
-  const activeByPath = item.dashboard
+  const activeByPath = item.dashboard || item.exact
     ? pathname === itemPath
     : pathname === itemPath || pathname.startsWith(`${itemPath}/`);
   if (!activeByPath) return false;
@@ -168,6 +187,7 @@ export default function AdminLayout({ title, subtitle, actions, titleClassName =
   // The signed-in role's own dashboard: ADMIN → /admin, SUPER_ADMIN → /super-admin.
   const dashboardPath = user ? roleHome(user.role) : "/admin";
   const showBackToDashboard = !hideBackToDashboard && location.pathname !== dashboardPath;
+  const isBmsActive = location.pathname === "/super-admin" || location.pathname.startsWith("/admin");
 
   const navGroups = useMemo(
     () => ADMIN_NAV_GROUPS.map((group) => ({ ...group, items: resolveItems(group, isSuper, dashboardPath) })),
@@ -177,7 +197,13 @@ export default function AdminLayout({ title, subtitle, actions, titleClassName =
   const activeGroupIds = navGroups
     .filter((group) => group.items.some((item) => isPathActive(location.pathname, item, location.search)))
     .map((group) => group.id);
+  const activeSubmenuIds = navGroups.flatMap((group) =>
+    group.items
+      .filter((item) => item.children?.length && isPathActive(location.pathname, item, location.search))
+      .map(navItemKey)
+  );
   const [openGroups, setOpenGroups] = useState(() => new Set(activeGroupIds));
+  const [openSubmenus, setOpenSubmenus] = useState(() => new Set(activeSubmenuIds));
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
 
@@ -186,6 +212,17 @@ export default function AdminLayout({ title, subtitle, actions, titleClassName =
       const next = new Set(current);
       navGroups.forEach((group) => {
         if (group.items.some((item) => isPathActive(location.pathname, item, location.search))) next.add(group.id);
+      });
+      return next;
+    });
+    setOpenSubmenus((current) => {
+      const next = new Set(current);
+      navGroups.forEach((group) => {
+        group.items.forEach((item) => {
+          if (item.children?.length && isPathActive(location.pathname, item, location.search)) {
+            next.add(navItemKey(item));
+          }
+        });
       });
       return next;
     });
@@ -217,6 +254,23 @@ export default function AdminLayout({ title, subtitle, actions, titleClassName =
     navigate("/", { replace: true });
   }
 
+  function toggleSubmenu(itemKey) {
+    if (sidebarCollapsed) {
+      setSidebarCollapsed(false);
+      setOpenSubmenus((current) => new Set(current).add(itemKey));
+      return;
+    }
+    setOpenSubmenus((current) => {
+      const next = new Set(current);
+      if (next.has(itemKey)) {
+        next.delete(itemKey);
+      } else {
+        next.add(itemKey);
+      }
+      return next;
+    });
+  }
+
   function sidebarLink(item, group, isSub = false) {
     const active = isPathActive(location.pathname, item, location.search);
     return (
@@ -230,6 +284,35 @@ export default function AdminLayout({ title, subtitle, actions, titleClassName =
         <AdminNavIcon name={group.icon} size={isSub ? 15 : 18} />
         <span className="admin-nav-label">{item.title}</span>
       </Link>
+    );
+  }
+
+  function sidebarItem(item, group, isSub = false) {
+    if (!item.children?.length) return sidebarLink(item, group, isSub);
+
+    const itemKey = navItemKey(item);
+    const active = isPathActive(location.pathname, item, location.search);
+    const isOpen = openSubmenus.has(itemKey);
+    const submenuId = `admin-nav-sub-${itemKey}`;
+
+    return (
+      <div className={`admin-nav-item${active ? " is-active" : ""}${isOpen ? " is-open" : ""}`} key={itemKey}>
+        <button
+          className="admin-sidebar-link admin-nav-toggle"
+          type="button"
+          aria-expanded={isOpen}
+          aria-controls={submenuId}
+          title={item.title}
+          onClick={() => toggleSubmenu(itemKey)}
+        >
+          <AdminNavIcon name={group.icon} size={isSub ? 15 : 18} />
+          <span className="admin-nav-label">{item.title}</span>
+          <span className="admin-nav-chevron" aria-hidden="true">{isOpen ? "−" : "+"}</span>
+        </button>
+        <div className="admin-nav-submenu is-nested" id={submenuId} aria-hidden={!isOpen}>
+          {item.children.map((child) => sidebarLink(child, group, true))}
+        </div>
+      </div>
     );
   }
 
@@ -250,9 +333,15 @@ export default function AdminLayout({ title, subtitle, actions, titleClassName =
           <Brand />
         </div>
         <div className="header-actions">
-          <span className="admin-role-pill" title={user?.name || user?.email || undefined}>
-            {user?.name || user?.email || (isSuper ? "Super Admin" : "Admin")}
-          </span>
+          <UserGreeting name={user?.name} className="admin-user-greeting" />
+          <Link
+            className={`button button-outline admin-bms-button${isBmsActive ? " is-active" : ""}`}
+            to={dashboardPath}
+            aria-current={isBmsActive ? "page" : undefined}
+            title="Business Management System"
+          >
+            BMS
+          </Link>
           {isSuper && <Link className="button button-light" to="/">Home</Link>}
           <Link className="button button-light" to="/products">View Store</Link>
           <button className="button button-outline" type="button" onClick={signOut}>Logout</button>
@@ -293,7 +382,7 @@ export default function AdminLayout({ title, subtitle, actions, titleClassName =
               if (group.items.length === 1) {
                 return (
                   <div className="admin-nav-group is-single" key={group.id}>
-                    {sidebarLink(group.items[0], group, false)}
+                    {sidebarItem(group.items[0], group, false)}
                   </div>
                 );
               }
@@ -314,7 +403,7 @@ export default function AdminLayout({ title, subtitle, actions, titleClassName =
                     <span className="admin-nav-chevron" aria-hidden="true">{isOpen ? "−" : "+"}</span>
                   </button>
                   <div className="admin-nav-submenu" id={`admin-nav-${group.id}`} aria-hidden={!isOpen}>
-                    {group.items.map((item) => sidebarLink(item, group, true))}
+                    {group.items.map((item) => sidebarItem(item, group, true))}
                   </div>
                 </div>
               );

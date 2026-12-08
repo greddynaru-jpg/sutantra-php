@@ -25,6 +25,9 @@ trait HasTransactionNumber
                 'order' => $service->generateOrderNumber(),
                 'expense' => $service->generateExpenseNumber(),
                 'payment' => $service->generatePaymentNumber(),
+                'refund' => $service->generateRefundNumber(),
+                'partner_transaction' => $service->generatePartnerTransactionNumber(),
+                'partner_transaction_payment' => $service->generatePartnerTransactionPaymentNumber(),
                 default => throw new \RuntimeException('Unknown transaction identification type.'),
             };
 

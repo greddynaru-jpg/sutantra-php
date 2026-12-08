@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { roleHome, useAuth } from "../contexts/AuthContext";
 import AdminLayout from "../components/AdminLayout";
@@ -214,8 +214,8 @@ function miniBadgeClass(value) {
 }
 
 export default function AdminExpensePaymentsPage() {
-  const [draft, setDraft] = useState(emptyFilters);
-  const [applied, setApplied] = useState(emptyFilters);
+  const [filters, setFilters] = useState(emptyFilters);
+  const [searchInput, setSearchInput] = useState("");
   const [page, setPage] = useState(1);
   const [rows, setRows] = useState([]);
   const [summary, setSummary] = useState(EMPTY_SUMMARY);
@@ -238,15 +238,19 @@ export default function AdminExpensePaymentsPage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const recordId = searchParams.get("record");
   const formMode = searchParams.get("form");
+  // Ignore responses from older filter requests so a slow request cannot
+  // overwrite newer results when filters change in quick succession.
+  const requestIdRef = useRef(0);
 
   function paymentFormFor(expense) {
-    const partnerId = expense?.submitterPartnerId
-      ? String(expense.submitterPartnerId)
-      : "";
+    // The partner shown for a PARTNER payment is always the original expense
+    // partner (expenses.partner_id), never the authenticated user or the user
+    // who recorded the expense.
+    const partnerId = expense?.partnerId ? String(expense.partnerId) : "";
     return {
       ...emptyPaymentForm(),
       // Only the payer valid for this expense's submitter is offered.
-      paidBy: partnerId ? "PARTNER" : "BUSINESS",
+      paidBy: expense?.isPartnerSubmitted ? "PARTNER" : "BUSINESS",
       partnerId,
     };
   }
@@ -272,18 +276,19 @@ export default function AdminExpensePaymentsPage() {
   }, []);
 
   const load = useCallback(async () => {
+    const requestId = ++requestIdRef.current;
     setLoading(true);
     setError("");
 
     // The API validates snake_case query keys. The form keeps camelCase state,
     // so map here instead of sending keys Laravel silently ignores.
     const params = {
-      search: applied.search,
-      from: applied.from,
-      to: applied.to,
-      expense_type: applied.expenseType,
-      partner_id: applied.partnerId,
-      payment_status: applied.paymentStatus,
+      search: filters.search,
+      from: filters.from,
+      to: filters.to,
+      expense_type: filters.expenseType,
+      partner_id: filters.partnerId,
+      payment_status: filters.paymentStatus,
       page,
       per_page: 20,
     };
@@ -295,30 +300,44 @@ export default function AdminExpensePaymentsPage() {
 
     try {
       const response = await getExpensePayments(params);
+      if (requestId !== requestIdRef.current) return;
       setRows(Array.isArray(response?.data) ? response.data : []);
       setSummary(response?.summary || EMPTY_SUMMARY);
       setMeta(response?.meta || { currentPage: 1, lastPage: 1, total: 0 });
     } catch (loadError) {
+      if (requestId !== requestIdRef.current) return;
       setError(messageOf(loadError, "Could not load expense payments."));
     } finally {
-      setLoading(false);
+      if (requestId === requestIdRef.current) setLoading(false);
     }
-  }, [applied, page]);
+  }, [filters, page]);
 
   useEffect(() => {
     load();
   }, [load]);
 
-  function applyFilters(event) {
-    event.preventDefault();
-    setApplied({ ...draft });
+  // Debounce only the text search to avoid a request per keystroke while
+  // keeping dropdown/date filters immediate.
+  useEffect(() => {
+    const nextSearch = searchInput.trim();
+    if (nextSearch === filters.search) return undefined;
+
+    const timer = window.setTimeout(() => {
+      setFilters((current) => (current.search === nextSearch ? current : { ...current, search: nextSearch }));
+      setPage(1);
+    }, 350);
+
+    return () => window.clearTimeout(timer);
+  }, [searchInput, filters.search]);
+
+  function updateFilter(key, value) {
+    setFilters((current) => ({ ...current, [key]: value }));
     setPage(1);
   }
 
   function resetFilters() {
-    const next = emptyFilters();
-    setDraft(next);
-    setApplied(next);
+    setSearchInput("");
+    setFilters(emptyFilters());
     setPage(1);
   }
 
@@ -353,6 +372,16 @@ export default function AdminExpensePaymentsPage() {
   useEffect(() => {
     if (recordId) setShowPaymentForm(formMode === "open");
   }, [formMode, recordId]);
+
+  // The Record Payment view is rendered by this same route when ?record=<id>
+  // is present. Reset the document scroll after that navigation so the
+  // heading and the start of the payment form are visible instead of keeping
+  // the Approved Expenses list's scroll offset. Only runs while the record
+  // view is active, including when switching between different expenses.
+  useEffect(() => {
+    if (!recordId) return;
+    window.scrollTo(0, 0);
+  }, [recordId]);
 
   async function submitPayment(event) {
     event.preventDefault();
@@ -514,14 +543,16 @@ export default function AdminExpensePaymentsPage() {
                 setForm({
                   ...form,
                   paidBy,
-                  partnerId: paidBy === "PARTNER" && selected?.submitterPartnerId
-                    ? String(selected.submitterPartnerId)
+                  // Re-fetch the original expense partner when switching back
+                  // to PARTNER; clear it completely for BUSINESS.
+                  partnerId: paidBy === "PARTNER" && selected?.partnerId
+                    ? String(selected.partnerId)
                     : "",
                   accountId: "",
                 });
               }}
             >
-              {selected?.submitterPartnerId ? (
+              {selected?.isPartnerSubmitted ? (
                 <option value="PARTNER">PARTNER</option>
               ) : (
                 <option value="BUSINESS">BUSINESS</option>
@@ -529,23 +560,16 @@ export default function AdminExpensePaymentsPage() {
             </select>
           </Field>
           {form.paidBy === "PARTNER" ? (
-            <Field label="Partner" error={fieldErrors.partnerId}>
-              <select
+            <Field label="Partner Name" error={fieldErrors.partnerId}>
+              <input
                 className="ep-input"
-                value={form.partnerId}
-                onChange={(event) => setForm({ ...form, partnerId: event.target.value })}
-                required
-              >
-                {selected?.submitterPartnerId ? (
-                  <option value={String(selected.submitterPartnerId)}>
-                    {selected.submitterPartnerName || "Submitting partner"}
-                  </option>
-                ) : (
-                  <option value="">Submitter partner not available</option>
-                )}
-              </select>
-              {!selected?.submitterPartnerId ? (
-                <p className="ep-muted">This expense submitter has no linked partner. Partner payment is unavailable.</p>
+                value={selected?.partnerName || ""}
+                readOnly
+                aria-readonly="true"
+                placeholder="Partner not available"
+              />
+              {!selected?.partnerId ? (
+                <p className="ep-muted">This expense has no partner. Partner payment is unavailable.</p>
               ) : null}
             </Field>
           ) : null}
@@ -657,14 +681,16 @@ export default function AdminExpensePaymentsPage() {
                 setForm({
                   ...form,
                   paidBy,
-                  partnerId: paidBy === "PARTNER" && selected?.submitterPartnerId
-                    ? String(selected.submitterPartnerId)
+                  // Re-fetch the original expense partner when switching back
+                  // to PARTNER; clear it completely for BUSINESS.
+                  partnerId: paidBy === "PARTNER" && selected?.partnerId
+                    ? String(selected.partnerId)
                     : "",
                   accountId: "",
                 });
               }}
             >
-              {selected?.submitterPartnerId ? (
+              {selected?.isPartnerSubmitted ? (
                 <option value="PARTNER">PARTNER</option>
               ) : (
                 <option value="BUSINESS">BUSINESS</option>
@@ -672,23 +698,16 @@ export default function AdminExpensePaymentsPage() {
             </select>
           </Field>
           {form.paidBy === "PARTNER" ? (
-            <Field label="Partner" error={fieldErrors.partnerId}>
-              <select
+            <Field label="Partner Name" error={fieldErrors.partnerId}>
+              <input
                 className="ep-input"
-                value={form.partnerId}
-                onChange={(event) => setForm({ ...form, partnerId: event.target.value })}
-                required
-              >
-                {selected?.submitterPartnerId ? (
-                  <option value={String(selected.submitterPartnerId)}>
-                    {selected.submitterPartnerName || "Submitting partner"}
-                  </option>
-                ) : (
-                  <option value="">Submitter partner not available</option>
-                )}
-              </select>
-              {!selected?.submitterPartnerId ? (
-                <p className="ep-muted">This expense submitter has no linked partner. Partner payment is unavailable.</p>
+                value={selected?.partnerName || ""}
+                readOnly
+                aria-readonly="true"
+                placeholder="Partner not available"
+              />
+              {!selected?.partnerId ? (
+                <p className="ep-muted">This expense has no partner. Partner payment is unavailable.</p>
               ) : null}
             </Field>
           ) : null}
@@ -938,9 +957,15 @@ export default function AdminExpensePaymentsPage() {
             <section className="ep-panel ep-filter-panel">
               <div className="ep-panel-head ep-filter-head">
                 <h2 className="ep-panel-title">Filters</h2>
+                {loading ? (
+                  <span className="ep-filter-status" role="status" aria-live="polite">
+                    <span className="ep-spinner ep-spinner-sm" aria-hidden="true" />
+                    Updating…
+                  </span>
+                ) : null}
               </div>
 
-              <form onSubmit={applyFilters} className="ep-filter-form">
+              <div className="ep-filter-form">
                 <div className="ep-filter-field ep-field-search">
                   <label className="ep-filter-label" htmlFor="ep-filter-search">Search</label>
                   <div className="ep-field-wrap ep-filter-control">
@@ -951,8 +976,8 @@ export default function AdminExpensePaymentsPage() {
                       id="ep-filter-search"
                       className="ep-input ep-input-with-icon"
                       placeholder="Search number, description..."
-                      value={draft.search}
-                      onChange={(event) => setDraft({ ...draft, search: event.target.value })}
+                      value={searchInput}
+                      onChange={(event) => setSearchInput(event.target.value)}
                     />
                   </div>
                 </div>
@@ -967,8 +992,8 @@ export default function AdminExpensePaymentsPage() {
                       id="ep-filter-from"
                       aria-label="From date"
                       className="ep-input ep-input-with-icon"
-                      value={draft.from}
-                      onChange={(value) => setDraft({ ...draft, from: value })}
+                      value={filters.from}
+                      onChange={(value) => updateFilter("from", value)}
                     />
                   </div>
                 </div>
@@ -983,9 +1008,9 @@ export default function AdminExpensePaymentsPage() {
                       id="ep-filter-to"
                       aria-label="To date"
                       className="ep-input ep-input-with-icon"
-                      value={draft.to}
-                      min={draft.from || undefined}
-                      onChange={(value) => setDraft({ ...draft, to: value })}
+                      value={filters.to}
+                      min={filters.from || undefined}
+                      onChange={(value) => updateFilter("to", value)}
                     />
                   </div>
                 </div>
@@ -995,8 +1020,8 @@ export default function AdminExpensePaymentsPage() {
                   <select
                     id="ep-filter-type"
                     className="ep-input"
-                    value={draft.expenseType}
-                    onChange={(event) => setDraft({ ...draft, expenseType: event.target.value })}
+                    value={filters.expenseType}
+                    onChange={(event) => updateFilter("expenseType", event.target.value)}
                   >
                     <option value="">All expense types</option>
                     <option value="BUSINESS">BUSINESS</option>
@@ -1009,8 +1034,8 @@ export default function AdminExpensePaymentsPage() {
                   <select
                     id="ep-filter-partner"
                     className="ep-input"
-                    value={draft.partnerId}
-                    onChange={(event) => setDraft({ ...draft, partnerId: event.target.value })}
+                    value={filters.partnerId}
+                    onChange={(event) => updateFilter("partnerId", event.target.value)}
                   >
                     <option value="">All partners</option>
                     {partners.map((partner) => (
@@ -1024,8 +1049,8 @@ export default function AdminExpensePaymentsPage() {
                   <select
                     id="ep-filter-status"
                     className="ep-input"
-                    value={draft.paymentStatus}
-                    onChange={(event) => setDraft({ ...draft, paymentStatus: event.target.value })}
+                    value={filters.paymentStatus}
+                    onChange={(event) => updateFilter("paymentStatus", event.target.value)}
                   >
                     <option value="">All payment statuses</option>
                     <option value="UNPAID">UNPAID</option>
@@ -1035,10 +1060,9 @@ export default function AdminExpensePaymentsPage() {
                 </div>
 
                 <div className="ep-actions-row">
-                  <button type="submit" className="ep-btn ep-btn-primary ep-btn-small">Apply filters</button>
                   <button type="button" onClick={resetFilters} className="ep-btn ep-btn-secondary ep-btn-small">Reset</button>
                 </div>
-              </form>
+              </div>
             </section>
 
             <section className="ep-summary-grid">
@@ -1119,21 +1143,12 @@ export default function AdminExpensePaymentsPage() {
                         <div className="ep-action-icons">
                           <button
                             type="button"
-                            title="View"
-                            aria-label="View"
+                            title="View / Record Payment"
+                            aria-label="View / Record Payment"
                             onClick={() => setSearchParams({ record: String(row.id) })}
                             className="ep-btn ep-btn-secondary ep-btn-small ep-action-icon-btn"
                           >
                             <Icon name="eye" className="ep-icon ep-icon-sm" />
-                          </button>
-                          <button
-                            type="button"
-                            title="Record Payment"
-                            aria-label="Record Payment"
-                            onClick={() => setSearchParams({ record: String(row.id), form: "open" })}
-                            className="ep-btn ep-btn-secondary ep-btn-small ep-action-icon-btn"
-                          >
-                            <Icon name="paid" className="ep-icon ep-icon-sm" />
                           </button>
                         </div>
                       </td>

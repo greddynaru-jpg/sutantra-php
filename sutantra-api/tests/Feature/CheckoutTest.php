@@ -391,7 +391,7 @@ class CheckoutTest extends TestCase
         $this->fillCart($user, [[$product, 1]]);
         $this->pincode();
 
-        $this->actingAs($user, 'sanctum')
+        $response = $this->actingAs($user, 'sanctum')
             ->postJson('/api/checkout/pay', ['pincode' => '500001'])
             ->assertOk()
             ->assertJsonPath('status', 'PAID')
@@ -404,9 +404,40 @@ class CheckoutTest extends TestCase
         $this->assertSame($user->id, $order->customer()->firstOrFail()->user_id);
         $this->assertMatchesRegularExpression('/^ORD-\d{12}[A-Z0-9]{4}$/', (string) $order->order_number);
         $this->assertMatchesRegularExpression('/^PAY-\d{12}[A-Z0-9]{4}$/', (string) $payment->payment_number);
+        $this->assertSame($payment->payment_number, $response->json('paymentNumber'));
+        $this->assertStringStartsWith('DUM-', (string) $response->json('gatewayReference'));
+        $this->assertNotSame($payment->payment_number, $payment->payment_reference);
         $this->assertSame($order->id, $payment->order_id);
+        $this->assertSame($order->order_number, $payment->gateway_order_id);
+        $this->assertSame($payment->payment_reference, $payment->gateway_payment_id);
+        $this->assertSame($payment->payment_reference, $payment->provider_reference);
         $this->assertSame(Payment::STATUS_PAID, $payment->status);
         $this->assertSame(Order::PAYMENT_PAID, $order->payment_status);
+    }
+
+    public function test_checkout_pay_retry_reuses_the_persisted_payment_number(): void
+    {
+        $user = User::factory()->create(['phone' => '9876543603']);
+        $product = $this->makeProduct();
+        $this->fillCart($user, [[$product, 1]]);
+        $this->pincode();
+
+        $first = $this->actingAs($user, 'sanctum')
+            ->postJson('/api/checkout/pay', ['pincode' => '500001'])
+            ->assertOk();
+
+        $second = $this->actingAs($user, 'sanctum')
+            ->postJson('/api/checkout/pay', ['pincode' => '500001'])
+            ->assertOk();
+
+        $payment = Payment::query()->firstOrFail();
+
+        $this->assertSame(1, Order::query()->count());
+        $this->assertSame(1, Payment::query()->count());
+        $this->assertMatchesRegularExpression('/^PAY-\d{12}[A-Z0-9]{4}$/', (string) $payment->payment_number);
+        $this->assertSame($payment->payment_number, $first->json('paymentNumber'));
+        $this->assertSame($payment->payment_number, $second->json('paymentNumber'));
+        $this->assertSame($first->json('paymentNumber'), $second->json('paymentNumber'));
     }
 
     public function test_payment_record_failure_rolls_back_order_creation(): void

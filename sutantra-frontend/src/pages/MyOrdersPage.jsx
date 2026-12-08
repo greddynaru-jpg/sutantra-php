@@ -1,9 +1,15 @@
 import { useEffect, useMemo, useState } from "react";
+import { createPortal } from "react-dom";
 import { Link } from "react-router-dom";
 import SiteHeader from "../components/SiteHeader";
 import InvoiceModal from "../components/invoice/InvoiceModal";
-import { DownloadIcon, EyeIcon } from "../components/invoice/InvoiceIcons";
-import { getCatalogOrderStatuses, getCatalogPaymentStatuses, getOrders } from "../services/api";
+import { CloseIcon, DownloadIcon, EyeIcon } from "../components/invoice/InvoiceIcons";
+import {
+  cancelCustomerOrder,
+  getCatalogOrderStatuses,
+  getCatalogPaymentStatuses,
+  getOrders
+} from "../services/api";
 import { downloadInvoice } from "../services/invoiceApi";
 import { productImageUrl } from "../utils/mediaHelpers";
 import { formatCurrency, formatDateTime } from "../utils/indianFormat";
@@ -32,6 +38,37 @@ function PaymentBadge({ status, label }) {
   return <span className={cls}>{label || status || "Pending"}</span>;
 }
 
+// Codes come from the database-backed order status master; IDs are never hardcoded.
+const NON_CANCELLABLE_CODES = ["OUT_FOR_DELIVERY", "DELIVERED", "CANCELLED"];
+
+function normaliseStatusCode(status) {
+  return String(status || "").trim().toUpperCase();
+}
+
+function canCancelOrder(order, statuses) {
+  // Server payload is authoritative and derived from the order status master.
+  if (typeof order?.canCancel === "boolean") return order.canCancel;
+
+  // Fallback for older cached payloads that predate canCancel.
+  const code = normaliseStatusCode(order?.status);
+  if (!code) return false;
+
+  const configuredCodes = new Set(
+    (Array.isArray(statuses) ? statuses : []).map((entry) => normaliseStatusCode(entry?.code))
+  );
+  const blocked = new Set(
+    NON_CANCELLABLE_CODES.filter(
+      (blockedCode) => configuredCodes.size === 0 || configuredCodes.has(blockedCode)
+    )
+  );
+  blocked.add("CANCELLED");
+  // Legacy alias used by older SHIPPED orders, equivalent to Out for Delivery.
+  blocked.add("SHIPPED");
+
+  const effectiveCode = code === "SHIPPED" ? "OUT_FOR_DELIVERY" : code;
+  return !blocked.has(effectiveCode);
+}
+
 function itemLabel(item) {
   return item.productName || item.name || "Product";
 }
@@ -46,6 +83,80 @@ function deliverySummary(address) {
   return lines.slice(0, 2).join(" · ");
 }
 
+function CancelOrderDialog({ order, busy, error, onConfirm, onClose }) {
+  useEffect(() => {
+    const handleKey = (event) => {
+      if (event.key === "Escape" && !busy) onClose();
+    };
+    const previousOverflow = document.body.style.overflow;
+    window.addEventListener("keydown", handleKey);
+    document.body.style.overflow = "hidden";
+
+    return () => {
+      window.removeEventListener("keydown", handleKey);
+      document.body.style.overflow = previousOverflow;
+    };
+  }, [busy, onClose]);
+
+  const orderNumber = order?.orderNumber || order?.order_number || order?.id;
+
+  return createPortal(
+    <div
+      className="orders-dialog-backdrop"
+      onMouseDown={(event) => {
+        if (event.target === event.currentTarget && !busy) onClose();
+      }}
+    >
+      <section
+        className="orders-dialog"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="cancel-order-dialog-title"
+      >
+        <div className="orders-dialog-head">
+          <h2 id="cancel-order-dialog-title">Cancel Order</h2>
+          <button
+            className="orders-action-icon"
+            type="button"
+            onClick={onClose}
+            disabled={busy}
+            title="Go Back"
+            aria-label="Go Back"
+          >
+            <CloseIcon size={16} />
+          </button>
+        </div>
+
+        <div className="orders-dialog-body">
+          <p className="orders-dialog-order">Order #{orderNumber}</p>
+          <p className="orders-dialog-message">Are you sure you want to cancel this order?</p>
+          {error && <div className="orders-error" role="alert">{error}</div>}
+        </div>
+
+        <div className="orders-dialog-actions">
+          <button
+            className="button button-light"
+            type="button"
+            onClick={onClose}
+            disabled={busy}
+          >
+            Go Back
+          </button>
+          <button
+            className="button button-light orders-dialog-confirm"
+            type="button"
+            onClick={onConfirm}
+            disabled={busy}
+          >
+            {busy ? "Cancelling…" : "Confirm Cancellation"}
+          </button>
+        </div>
+      </section>
+    </div>,
+    document.body
+  );
+}
+
 export default function MyOrdersPage() {
   const [orders, setOrders] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -54,6 +165,10 @@ export default function MyOrdersPage() {
   const [paymentStatuses, setPaymentStatuses] = useState([]);
   const [invoiceOrder, setInvoiceOrder] = useState(null);
   const [invoiceError, setInvoiceError] = useState("");
+  const [notice, setNotice] = useState("");
+  const [cancelTarget, setCancelTarget] = useState(null);
+  const [cancelError, setCancelError] = useState("");
+  const [cancelling, setCancelling] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -122,6 +237,42 @@ export default function MyOrdersPage() {
     }
   };
 
+  const refreshOrders = async () => {
+    try {
+      const data = await getOrders();
+      setOrders(Array.isArray(data) ? data : data?.data || []);
+    } catch {
+      // Keep the locally updated status if the silent refresh fails.
+    }
+  };
+
+  const handleCancelConfirm = async () => {
+    if (!cancelTarget) return;
+
+    setCancelling(true);
+    setCancelError("");
+    try {
+      const response = await cancelCustomerOrder(cancelTarget.id);
+      const updated = response?.data || null;
+      const orderNumber = cancelTarget.orderNumber || cancelTarget.order_number || cancelTarget.id;
+
+      setOrders((current) =>
+        current.map((order) =>
+          order.id === cancelTarget.id
+            ? { ...order, ...(updated || {}), status: updated?.status || "CANCELLED" }
+            : order
+        )
+      );
+      setNotice(response?.message || `Order #${orderNumber} cancelled successfully.`);
+      setCancelTarget(null);
+      await refreshOrders();
+    } catch (err) {
+      setCancelError(err.message || "Unable to cancel this order.");
+    } finally {
+      setCancelling(false);
+    }
+  };
+
   return (
     <main className="orders-page my-orders-page">
       <SiteHeader />
@@ -145,6 +296,9 @@ export default function MyOrdersPage() {
 
         {invoiceError && (
           <div className="orders-error" role="alert">{invoiceError}</div>
+        )}
+        {notice && (
+          <div className="orders-success" role="status">{notice}</div>
         )}
 
         {loading && <div className="orders-loading">Loading your orders…</div>}
@@ -230,29 +384,39 @@ export default function MyOrdersPage() {
                         {fmt(order.totalAmount || order.total_amount)}
                       </span>
                     </div>
-                    <div style={{ display: "flex", justifyContent: "center", gap: 8, flexWrap: "wrap", marginTop: 8 }}>
+                    <div className="orders-actions">
                       <button
-                        className="button button-light"
+                        className="orders-action-icon"
                         type="button"
                         onClick={() => setInvoiceOrder(order)}
                         title="View Invoice"
                         aria-label={`View Invoice for order ${order.orderNumber || order.id}`}
-                        style={{ minHeight: 32, padding: "0 10px", gap: 6, fontSize: 12 }}
                       >
-                        <EyeIcon />
-                        <span>View Invoice</span>
+                        <EyeIcon size={16} />
                       </button>
                       <button
-                        className="button button-light"
+                        className="orders-action-icon"
                         type="button"
                         onClick={() => handleInvoiceDownload(order)}
                         title="Download Invoice"
                         aria-label={`Download Invoice for order ${order.orderNumber || order.id}`}
-                        style={{ minHeight: 32, padding: "0 10px", gap: 6, fontSize: 12 }}
                       >
-                        <DownloadIcon />
-                        <span>Download Invoice</span>
+                        <DownloadIcon size={16} />
                       </button>
+                      {canCancelOrder(order, orderStatuses) && (
+                        <button
+                          className="orders-action-icon orders-action-icon-danger"
+                          type="button"
+                          onClick={() => {
+                            setCancelError("");
+                            setCancelTarget(order);
+                          }}
+                          title="Cancel Order"
+                          aria-label={`Cancel Order for order ${order.orderNumber || order.id}`}
+                        >
+                          <CloseIcon size={16} />
+                        </button>
+                      )}
                     </div>
                   </div>
                 </article>
@@ -266,6 +430,21 @@ export default function MyOrdersPage() {
         <InvoiceModal
           orderId={invoiceOrder.id}
           onClose={() => setInvoiceOrder(null)}
+        />
+      )}
+
+      {cancelTarget && (
+        <CancelOrderDialog
+          order={cancelTarget}
+          busy={cancelling}
+          error={cancelError}
+          onConfirm={handleCancelConfirm}
+          onClose={() => {
+            if (!cancelling) {
+              setCancelTarget(null);
+              setCancelError("");
+            }
+          }}
         />
       )}
     </main>

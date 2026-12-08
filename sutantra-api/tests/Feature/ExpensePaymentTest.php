@@ -877,4 +877,116 @@ class ExpensePaymentTest extends TestCase
         );
         $this->assertSame(0, ExpensePayment::query()->count());
     }
+
+    public function test_partner_name_always_comes_from_expenses_partner_id_not_the_logged_in_user(): void
+    {
+        $partnerOneUser = $this->admin();
+        $partnerTwoUser = $this->admin();
+        $financeManager = $this->admin();
+
+        $partnerOne = $this->partner('Partner One');
+        $partnerTwo = $this->partner('Partner Two');
+        $partnerOne->update(['user_id' => $partnerOneUser->id]);
+        $partnerTwo->update(['user_id' => $partnerTwoUser->id]);
+
+        // The expense belongs to Partner One, but its recorder resolves to
+        // Partner Two. Partner identity must still come from expenses.partner_id.
+        $expense = $this->approvedExpense($partnerOne, $partnerTwoUser, '250.00', [], false);
+
+        foreach ([$partnerOneUser, $partnerTwoUser, $financeManager] as $actor) {
+            $this->detail($actor, $expense)
+                ->assertOk()
+                ->assertJsonPath('data.partnerId', $partnerOne->id)
+                ->assertJsonPath('data.partnerName', 'Partner One')
+                // The recorder is still exposed separately, proving the two
+                // concepts are not confused.
+                ->assertJsonPath('data.submitterPartnerId', $partnerTwo->id)
+                ->assertJsonPath('data.submitterPartnerName', 'Partner Two');
+        }
+
+        $this->actingAs($financeManager, 'sanctum')
+            ->getJson('/api/admin/finance/expense-payments')
+            ->assertOk()
+            ->assertJsonPath('data.0.partnerId', $partnerOne->id)
+            ->assertJsonPath('data.0.partnerName', 'Partner One');
+    }
+
+    public function test_partner_payment_stores_original_expense_partner_even_when_recorder_differs(): void
+    {
+        $partnerOneUser = $this->admin();
+        $partnerTwoUser = $this->admin();
+        $account = $this->account();
+
+        $partnerOne = $this->partner('Partner One');
+        $partnerTwo = $this->partner('Partner Two');
+        $partnerOne->update(['user_id' => $partnerOneUser->id]);
+        $partnerTwo->update(['user_id' => $partnerTwoUser->id]);
+
+        $expense = $this->approvedExpense($partnerOne, $partnerTwoUser, '250.00', [], false);
+
+        // The recorder's partner is not the original expense partner and is
+        // therefore rejected.
+        $this->postPayment($partnerTwoUser, $expense, [
+            'amount' => '50.00',
+            'paid_by' => ExpensePayment::PAID_BY_PARTNER,
+            'partner_id' => $partnerTwo->id,
+            'account_id' => $account->id,
+            'submission_token' => 'wrong-original-partner',
+        ])->assertUnprocessable()->assertJsonValidationErrors('partner_id');
+
+        $this->postPayment($partnerTwoUser, $expense, [
+            'amount' => '50.00',
+            'paid_by' => ExpensePayment::PAID_BY_PARTNER,
+            'partner_id' => $partnerOne->id,
+            'account_id' => $account->id,
+            'submission_token' => 'original-partner',
+        ])->assertCreated()
+            ->assertJsonPath('data.paidBy', ExpensePayment::PAID_BY_PARTNER)
+            ->assertJsonPath('data.partnerId', $partnerOne->id)
+            ->assertJsonPath('data.partnerName', 'Partner One');
+
+        $this->assertSame($partnerOne->id, (int) ExpensePayment::query()->value('partner_id'));
+    }
+
+    public function test_business_payment_stores_null_partner_even_when_a_partner_is_submitted(): void
+    {
+        $actor = $this->admin();
+        $account = $this->account();
+        $expense = $this->businessSubmittedExpense($actor, '250.00');
+
+        $this->postPayment($actor, $expense, [
+            'amount' => '50.00',
+            'paid_by' => ExpensePayment::PAID_BY_BUSINESS,
+            'partner_id' => $expense->partner_id,
+            'account_id' => $account->id,
+            'submission_token' => 'business-null-partner',
+        ])->assertCreated()
+            ->assertJsonPath('data.paidBy', ExpensePayment::PAID_BY_BUSINESS)
+            ->assertJsonPath('data.partnerId', null)
+            ->assertJsonPath('data.partnerName', null);
+
+        $row = ExpensePayment::query()->firstOrFail();
+        $this->assertNull($row->partner_id);
+        $this->assertSame($account->id, (int) $row->account_id);
+    }
+
+    public function test_payment_recorder_created_by_is_the_authenticated_user(): void
+    {
+        $recorder = $this->admin();
+        $other = $this->admin();
+        $partner = $this->partner('Partner One');
+        $account = $this->account();
+        $expense = $this->approvedExpense($partner, $recorder, '250.00');
+
+        $payment = $this->postPayment($recorder, $expense, [
+            'amount' => '50.00',
+            'account_id' => $account->id,
+            // A tampered client value must never override the session user.
+            'created_by' => $other->id,
+        ])->assertCreated()->json('data');
+
+        $row = ExpensePayment::query()->findOrFail($payment['id']);
+        $this->assertSame($recorder->id, (int) $row->created_by);
+        $this->assertNotSame($other->id, (int) $row->created_by);
+    }
 }

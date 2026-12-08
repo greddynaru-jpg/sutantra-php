@@ -11,6 +11,11 @@ import AdminFinancePage from "./pages/AdminFinancePage";
 import AdminHomePage from "./pages/AdminHomePage";
 import AdminOffersPage from "./pages/AdminOffersPage";
 import AdminOrdersPage from "./pages/AdminOrdersPage";
+import AdminOrderRefundDetailPage from "./pages/AdminOrderRefundDetailPage";
+import AdminOrderRefundsPage from "./pages/AdminOrderRefundsPage";
+import AdminPartnerTransactionsPage from "./pages/AdminPartnerTransactionsPage";
+import AdminPartnerTransactionFormPage from "./pages/AdminPartnerTransactionFormPage";
+import AdminPartnerTransactionDetailPage from "./pages/AdminPartnerTransactionDetailPage";
 import AdminOrderStatusPage from "./pages/AdminOrderStatusPage";
 import AdminPaymentStatusPage from "./pages/AdminPaymentStatusPage";
 import AdminPermissionsPage from "./pages/AdminPermissionsPage";
@@ -98,6 +103,31 @@ export default function App() {
       <Route
         path="/admin/expense-payments"
         element={<RequireAuth roles={["ADMIN", "SUPER_ADMIN"]}><AdminExpensePaymentsPage /></RequireAuth>}
+      />
+      <Route
+        path="/admin/order-refunds"
+        element={<RequireAuth roles={["ADMIN", "SUPER_ADMIN"]}><AdminOrderRefundsPage /></RequireAuth>}
+      />
+      <Route
+        path="/admin/order-refunds/:orderId"
+        element={<RequireAuth roles={["ADMIN", "SUPER_ADMIN"]}><AdminOrderRefundDetailPage /></RequireAuth>}
+      />
+      {/* Partner Transactions: contributions, withdrawals and reimbursements. */}
+      <Route
+        path="/admin/partner-transactions"
+        element={<RequireAuth roles={["ADMIN", "SUPER_ADMIN"]}><AdminPartnerTransactionsPage /></RequireAuth>}
+      />
+      <Route
+        path="/admin/partner-transactions/reimbursements"
+        element={<RequireAuth roles={["ADMIN", "SUPER_ADMIN"]}><AdminPartnerTransactionsPage mode="reimbursements" /></RequireAuth>}
+      />
+      <Route
+        path="/admin/partner-transactions/new"
+        element={<RequireAuth roles={["ADMIN", "SUPER_ADMIN"]}><AdminPartnerTransactionFormPage /></RequireAuth>}
+      />
+      <Route
+        path="/admin/partner-transactions/:id"
+        element={<RequireAuth roles={["ADMIN", "SUPER_ADMIN"]}><AdminPartnerTransactionDetailPage /></RequireAuth>}
       />
       {/* Business profiles are separate from users.role and partner identities. */}
       <Route

@@ -13,6 +13,7 @@ use App\Models\OrderStatus;
 use App\Models\Payment;
 use App\Models\Product;
 use App\Services\BusinessProfileService;
+use App\Services\Identification\TransactionNumberService;
 use App\Services\WhatsAppOrderNotificationService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -35,7 +36,8 @@ class CheckoutController extends Controller
 
     public function __construct(
         private readonly WhatsAppOrderNotificationService $whatsappNotifications,
-        private readonly BusinessProfileService $profiles
+        private readonly BusinessProfileService $profiles,
+        private readonly TransactionNumberService $transactionNumbers
     ) {
     }
 
@@ -482,7 +484,12 @@ class CheckoutController extends Controller
                 ]);
             }
 
-            $paymentReference = 'DUM-'.Str::upper(Str::random(12));
+            // The internal SUTANTRA payment transaction number always comes
+            // from the centralized PAY- sequence. Dummy gateway references are
+            // separate provider-facing values and are never used as the
+            // customer-facing payment number.
+            $paymentNumber = $this->transactionNumbers->generatePaymentNumber();
+            $dummyGatewayReference = 'DUM-'.Str::upper(Str::random(12));
 
             $initialStatusCode = $this->initialOrderStatusCode();
 
@@ -505,16 +512,17 @@ class CheckoutController extends Controller
 
             $payment = Payment::create([
                 'order_id' => $order->id,
+                'payment_number' => $paymentNumber,
                 'gateway' => 'DUMMY',
                 'payment_method' => 'DUMMY',
-                'payment_reference' => $paymentReference,
+                'payment_reference' => $dummyGatewayReference,
                 'gateway_order_id' => $order->order_number,
-                'gateway_payment_id' => $paymentReference,
+                'gateway_payment_id' => $dummyGatewayReference,
                 'amount' => $totalAmount,
                 'currency' => 'INR',
                 'status' => Payment::STATUS_PAID,
                 'payment_status' => Payment::STATUS_PAID,
-                'provider_reference' => $paymentReference,
+                'provider_reference' => $dummyGatewayReference,
             ]);
 
             $order->update(['payment_status' => Order::PAYMENT_PAID, 'total_amount' => $totalAmount]);
@@ -526,7 +534,7 @@ class CheckoutController extends Controller
             'status' => 'PAID',
             'payment_status' => 'PAID',
             'paymentNumber' => $payment->payment_number,
-            'paymentReference' => $payment->payment_reference,
+            'gatewayReference' => $payment->payment_reference,
             'amount' => (float) $payment->amount,
             'currency' => $payment->currency,
             'message' => 'Payment successful.',

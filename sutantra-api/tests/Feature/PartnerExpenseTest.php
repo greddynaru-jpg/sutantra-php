@@ -697,6 +697,61 @@ class PartnerExpenseTest extends TestCase
         $this->assertSame(4, FinanceAuditLog::query()->where('entity_type', 'partner_expense')->count());
     }
 
+    public function test_partner_expense_list_combines_filters_and_paginates(): void
+    {
+        [$firstPartner, $submitter] = $this->partnerUser('Partner One');
+        [, $approver] = $this->partnerUser('Partner Two');
+
+        $first = $this->submit($submitter, [
+            'amount' => '100.00',
+            'expense_date' => '2026-11-01',
+            'description' => 'First matching expense',
+        ]);
+        $second = $this->submit($submitter, [
+            'amount' => '200.00',
+            'expense_date' => '2026-11-15',
+            'description' => 'Second matching expense',
+        ]);
+        $this->submit($approver, [
+            'amount' => '300.00',
+            'expense_date' => '2026-11-10',
+            'description' => 'Other partner expense',
+        ]);
+
+        // Unfiltered results include all three expenses.
+        $this->actingAs($submitter, 'sanctum')
+            ->getJson('/api/admin/finance/partner-expenses?per_page=2')
+            ->assertOk()
+            ->assertJsonPath('meta.total', 3)
+            ->assertJsonCount(2, 'data');
+
+        // Partner + status + date filters combine, and pagination is preserved
+        // while the newest matching expense is returned first.
+        $this->actingAs($submitter, 'sanctum')
+            ->getJson('/api/admin/finance/partner-expenses?partner_id='.$firstPartner->id
+                .'&status=PENDING&from=2026-11-01&to=2026-11-30&per_page=1')
+            ->assertOk()
+            ->assertJsonPath('meta.total', 2)
+            ->assertJsonPath('meta.currentPage', 1)
+            ->assertJsonPath('meta.lastPage', 2)
+            ->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.id', $second->id);
+
+        $this->actingAs($submitter, 'sanctum')
+            ->getJson('/api/admin/finance/partner-expenses?partner_id='.$firstPartner->id
+                .'&status=PENDING&from=2026-11-01&to=2026-11-30&per_page=1&page=2')
+            ->assertOk()
+            ->assertJsonPath('meta.total', 2)
+            ->assertJsonPath('data.0.id', $first->id);
+
+        // A date range outside the data clears the filtered result.
+        $this->actingAs($submitter, 'sanctum')
+            ->getJson('/api/admin/finance/partner-expenses?partner_id='.$firstPartner->id
+                .'&from=2026-12-01&to=2026-12-31')
+            ->assertOk()
+            ->assertJsonPath('meta.total', 0);
+    }
+
     public function test_financial_overview_matches_approval_and_settlement_ledger(): void
     {
         [, $submitter] = $this->partnerUser('Partner One');

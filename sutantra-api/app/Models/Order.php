@@ -63,4 +63,14 @@ class Order extends Model
     {
         return $this->hasMany(OrderItem::class, 'order_id');
     }
+
+    public function payments()
+    {
+        return $this->hasMany(Payment::class, 'order_id');
+    }
+
+    public function refunds()
+    {
+        return $this->hasMany(OrderRefund::class, 'order_id');
+    }
 }

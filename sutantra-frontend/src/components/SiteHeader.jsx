@@ -1,24 +1,24 @@
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import { useAuth, roleHome } from "../contexts/AuthContext";
 import { useCart } from "../contexts/CartContext";
 import Brand from "./Brand";
+import UserGreeting from "./UserGreeting";
 
 export default function SiteHeader({ showLogin = false }) {
   const navigate = useNavigate();
+  const location = useLocation();
   const { user, logout } = useAuth();
   const { count } = useCart();
+  const canAccessBms = user?.role === "ADMIN" || user?.role === "SUPER_ADMIN";
+  const bmsPath = canAccessBms ? roleHome(user.role) : "";
+  const isBmsActive = canAccessBms && (
+    location.pathname === "/super-admin" || location.pathname.startsWith("/admin")
+  );
 
   async function signOut() {
     await logout();
     navigate("/", { replace: true });
   }
-
-  const roleLabel =
-    user?.role === "SUPER_ADMIN"
-      ? "Business Management System"
-      : user?.role === "ADMIN"
-        ? "Admin Dashboard"
-        : "My Profile";
 
   return (
     <header className="site-header">
@@ -50,7 +50,17 @@ export default function SiteHeader({ showLogin = false }) {
       )}
       {user && (
         <div className="header-actions">
-          <Link className="header-login" to={roleHome(user.role)}>{user.name || user.email || roleLabel}</Link>
+          <UserGreeting name={user.name} className="header-greeting" />
+          {canAccessBms && (
+            <Link
+              className={`button button-light header-bms${isBmsActive ? " is-active" : ""}`}
+              to={bmsPath}
+              aria-current={isBmsActive ? "page" : undefined}
+              title="Business Management System"
+            >
+              BMS
+            </Link>
+          )}
           <Link className="button button-light" to="/cart" aria-label={`Your cart, ${count} item${count === 1 ? "" : "s"}`}>
             🛒 Cart{count > 0 ? ` (${count})` : ""}
           </Link>

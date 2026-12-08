@@ -436,8 +436,8 @@ export default function CheckoutPage() {
           pincode: form.pincode,
           offer_code: appliedOfferCode || undefined
         });
-        confirmedPaymentRef = res?.paymentReference || res?.payment_reference || "";
-        confirmedPaymentNumber = res?.paymentNumber || res?.payment_number || "";
+        confirmedPaymentRef = res?.gatewayReference || "";
+        confirmedPaymentNumber = res?.paymentNumber || "";
         setPaymentSuccess(true);
         setPaymentRef(confirmedPaymentRef);
         setPaymentNumber(confirmedPaymentNumber);
@@ -936,8 +936,9 @@ export default function CheckoutPage() {
                 </button>
                 {paymentSuccess && (
                   <p className="checkout-payment-status">
-                    Payment successful. Ref: {paymentRef || "-"}
-                    {paymentNumber ? ` · Payment number: ${paymentNumber}` : ""}
+                    {paymentNumber
+                      ? `Payment successful. Payment number: ${paymentNumber}`
+                      : "Payment successful."}
                   </p>
                 )}
                 {paymentError && <p className="field-error">{paymentError}</p>}

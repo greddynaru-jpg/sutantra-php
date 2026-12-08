@@ -125,7 +125,8 @@ final class ExpensePaymentService
         }
 
         // The payer kind is derived from the expense submitter, resolved from
-        // expenses.created_by. The logged-in user is irrelevant here.
+        // expenses.created_by. The logged-in user is irrelevant here. The
+        // partner identity itself always comes from expenses.partner_id below.
         $submitterPartner = $this->submittingPartner($expense);
         $isPartnerSubmitted = $submitterPartner !== null;
 
@@ -153,21 +154,26 @@ final class ExpensePaymentService
             // Partner-funded payments store only the partner. The ledger account
             // needed for posting is resolved from the expense's own funding source.
             $accountId = 0;
+            $originalPartnerId = (int) ($expense->partner_id ?? 0);
+            if ($originalPartnerId <= 0) {
+                $this->fail('This expense has no partner available for a partner payment.', 'partner_id');
+            }
             if ($partnerId <= 0) {
                 $this->fail('A partner is required when the payment is made by a partner.', 'partner_id');
             }
-            if (Partner::query()->whereKey($partnerId)->where('status', Partner::STATUS_ACTIVE)->doesntExist()) {
-                $this->fail('The selected partner does not exist or is inactive.', 'partner_id');
-            }
-            if ((int) $partnerId !== (int) $submitterPartner->id) {
+            if ($partnerId !== $originalPartnerId) {
                 $this->fail(
-                    'Only the partner who submitted this expense can fund a partner payment.',
+                    'Only the partner associated with this expense can fund a partner payment.',
                     'partner_id'
                 );
             }
+            if (Partner::query()->whereKey($originalPartnerId)->where('status', Partner::STATUS_ACTIVE)->doesntExist()) {
+                $this->fail('The partner associated with this expense does not exist or is inactive.', 'partner_id');
+            }
 
-            // Persist the verified identity rather than trusting the request.
-            $partnerId = (int) $submitterPartner->id;
+            // Persist the expense's original partner rather than trusting the
+            // request or deriving it from the authenticated user.
+            $partnerId = $originalPartnerId;
         }
 
         // The GUI never exposes a key. Derive one from the normalized request plus
@@ -515,8 +521,9 @@ final class ExpensePaymentService
             'category' => $expense->category?->name ?? $expense->expense_category,
             'partnerId' => $expense->partner_id,
             'partnerName' => $expense->partner?->name,
-            // Resolved from expenses.created_by for the Record Payment form.
-            // This is the only partner allowed as a PARTNER payer.
+            // The recorder identity (expenses.created_by), exposed separately
+            // for audit/display. It is NOT the PARTNER payer; the payer is
+            // always expenses.partner_id above.
             'submitterPartnerId' => $submitterPartner?->id,
             'submitterPartnerName' => $submitterPartner?->name,
             'isPartnerSubmitted' => $submitterPartner !== null,

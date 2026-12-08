@@ -50,6 +50,7 @@ class FinanceTransaction extends Model
         'description',
         'reference_type',
         'reference_id',
+        'payment_method',
         'posting_key',
         'journal_group_id',
         'journal_role',

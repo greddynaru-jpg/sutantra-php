@@ -62,12 +62,25 @@
   padding: 14px 16px;
   margin-bottom: 14px;
 }
-.fin-expense-filter-panel h2 {
+.fin-expense-filter-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
   margin-bottom: 10px;
+}
+.fin-expense-filter-head h2 {
+  margin: 0;
   font-size: 18px;
 }
+.fin-expense-filter-head-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
 .fin-expense-filter-grid {
-  grid-template-columns: repeat(5, minmax(140px, 1fr));
+  grid-template-columns: repeat(4, minmax(140px, 1fr));
   gap: 8px 12px;
 }
 .fin-expense-filter-grid .admin-label {
@@ -80,13 +93,29 @@
   padding: 6px 9px;
   font-size: 13px;
 }
-.fin-expense-filter-grid .admin-label-inline {
-  padding-bottom: 0;
+.fin-expense-date-field {
+  position: relative;
 }
-.fin-expense-filter-grid .button {
-  min-height: 36px;
-  padding: 0 12px;
-  font-size: 12px;
+.fin-expense-date-field input {
+  width: 100%;
+  padding-right: 30px;
+}
+.fin-expense-date-clear {
+  position: absolute;
+  top: 50%;
+  right: 8px;
+  transform: translateY(-50%);
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+  font-size: 16px;
+  line-height: 1;
+  padding: 2px;
+}
+.fin-expense-date-clear:hover,
+.fin-expense-date-clear:focus-visible {
+  color: var(--text);
 }
 @media (max-width: 900px) {
   .fin-expense-filter-grid {

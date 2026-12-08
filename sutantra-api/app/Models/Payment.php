@@ -17,7 +17,7 @@ class Payment extends Model
     public const STATUS_REFUNDED = 'REFUNDED';
 
     protected $fillable = [
-        'order_id', 'gateway', 'payment_method', 'payment_reference',
+        'order_id', 'payment_number', 'gateway', 'payment_method', 'payment_reference',
         'gateway_order_id', 'gateway_payment_id', 'amount', 'currency',
         'status', 'payment_status', 'provider_reference',
     ];
@@ -40,5 +40,10 @@ class Payment extends Model
     public function order()
     {
         return $this->belongsTo(Order::class, 'order_id');
+    }
+
+    public function refunds()
+    {
+        return $this->hasMany(OrderRefund::class, 'payment_id');
     }
 }
