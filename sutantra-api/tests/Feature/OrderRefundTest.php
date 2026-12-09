@@ -600,10 +600,10 @@ class OrderRefundTest extends TestCase
         DB::commit();
 
         $tempDir = sys_get_temp_dir();
-        $worker = $tempDir.'\\sutantra-refund-worker-'.Str::lower(Str::random(10)).'.php';
+        $worker = $tempDir.DIRECTORY_SEPARATOR.'sutantra-refund-worker-'.Str::lower(Str::random(10)).'.php';
         $payloadFiles = [
-            $tempDir.'\\sutantra-refund-a-'.Str::lower(Str::random(10)).'.json',
-            $tempDir.'\\sutantra-refund-b-'.Str::lower(Str::random(10)).'.json',
+            $tempDir.DIRECTORY_SEPARATOR.'sutantra-refund-a-'.Str::lower(Str::random(10)).'.json',
+            $tempDir.DIRECTORY_SEPARATOR.'sutantra-refund-b-'.Str::lower(Str::random(10)).'.json',
         ];
 
         $connection = config('database.connections.mysql');
