@@ -126,7 +126,7 @@ export default function BulkOrderInvoiceModal({ bulkOrderId, onClose }) {
             onClick={handlePrint}
             disabled={!invoice || busy === "print"}
           >
-            {busy === "print" ? "Opening…" : "Print PDF"}
+            {busy === "print" ? "Opening…" : "Print"}
           </button>
           <button
             type="button"

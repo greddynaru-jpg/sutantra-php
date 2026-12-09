@@ -28,6 +28,12 @@ class BulkOrderRequest extends FormRequest
             'qty' => [$required, 'numeric', 'gt:0'],
             'price' => [$required, 'numeric', 'min:0'],
             'delivery_charges' => ['nullable', 'numeric', 'min:0'],
+
+            // Editable seller details, saved with each order.
+            'seller_name' => ['nullable', 'string', 'max:200'],
+            'seller_address' => ['nullable', 'string', 'max:2000'],
+            'fssai_registration' => ['nullable', 'string', 'max:100'],
+            'udyam_registration' => ['nullable', 'string', 'max:100'],
         ];
     }
 

@@ -17,13 +17,11 @@ const EMPTY_FORM = {
   item_description: "",
   qty: "",
   price: "",
-  delivery_charges: "0"
-};
-
-const DEFAULT_ISSUER = {
-  companyName: "LMN HOME FOODS",
-  fssaiRegistration: "23626028000989",
-  udyamRegistration: "UDYAM-TS-09-0258019"
+  delivery_charges: "0",
+  seller_name: "LMN HOME FOODS",
+  seller_address: "",
+  fssai_registration: "23626028000989",
+  udyam_registration: "UDYAM-TS-09-0258019"
 };
 
 export default function AdminBulkOrderFormPage() {
@@ -32,7 +30,6 @@ export default function AdminBulkOrderFormPage() {
   const isEdit = Boolean(id);
 
   const [form, setForm] = useState(EMPTY_FORM);
-  const [issuer, setIssuer] = useState(DEFAULT_ISSUER);
   const [loading, setLoading] = useState(isEdit);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
@@ -58,13 +55,11 @@ export default function AdminBulkOrderFormPage() {
           item_description: order.itemDescription || "",
           qty: order.qty != null ? String(order.qty) : "",
           price: order.price != null ? String(order.price) : "",
-          delivery_charges: order.deliveryCharges != null ? String(order.deliveryCharges) : "0"
-        });
-
-        setIssuer({
-          companyName: order.companyName || DEFAULT_ISSUER.companyName,
-          fssaiRegistration: order.fssaiRegistration || DEFAULT_ISSUER.fssaiRegistration,
-          udyamRegistration: order.udyamRegistration || DEFAULT_ISSUER.udyamRegistration
+          delivery_charges: order.deliveryCharges != null ? String(order.deliveryCharges) : "0",
+          seller_name: order.sellerName || "LMN HOME FOODS",
+          seller_address: order.sellerAddress || "",
+          fssai_registration: order.fssaiRegistration || "23626028000989",
+          udyam_registration: order.udyamRegistration || "UDYAM-TS-09-0258019"
         });
       })
       .catch((err) => {
@@ -127,7 +122,11 @@ export default function AdminBulkOrderFormPage() {
       item_description: form.item_description.trim(),
       qty: Number(form.qty),
       price: Number(form.price),
-      delivery_charges: Number(form.delivery_charges || 0)
+      delivery_charges: Number(form.delivery_charges || 0),
+      seller_name: form.seller_name.trim() || "LMN HOME FOODS",
+      seller_address: form.seller_address.trim() === "" ? null : form.seller_address,
+      fssai_registration: form.fssai_registration.trim() || "23626028000989",
+      udyam_registration: form.udyam_registration.trim() || "UDYAM-TS-09-0258019"
     };
 
     try {
@@ -161,8 +160,8 @@ export default function AdminBulkOrderFormPage() {
       title={isEdit ? "Edit Bulk Order" : "Add Bulk Order"}
       subtitle={
         isEdit
-          ? "Update the corporate bulk order. Amounts are recalculated on the server."
-          : "Enter a corporate bulk order manually. The issuer details are populated automatically."
+          ? "Update the bulk order. Amounts are recalculated on the server."
+          : "Enter a corporate bulk order manually."
       }
       actions={
         <Link className="button button-light" to="/admin/bulk-orders">
@@ -183,130 +182,175 @@ export default function AdminBulkOrderFormPage() {
           </div>
         ) : (
           <form className="admin-panel admin-form" onSubmit={submit} noValidate>
-            <h2>Order details</h2>
+            <section className="bo-form-section">
+              <h2>Seller Details</h2>
+              <p className="bo-form-note">
+                These details are saved with this order and printed on the invoice.
+              </p>
 
-            <div className="admin-form-grid">
-              <label className="admin-label">
-                Date <span aria-hidden="true">*</span>
-                <IndianDateInput
-                  value={form.date}
-                  onChange={(value) => setField("date", value)}
-                  aria-invalid={fieldError("date") ? "true" : "false"}
-                />
-                {fieldError("date") && <span className="bo-field-error">{fieldError("date")}</span>}
-              </label>
+              <div className="admin-form-grid">
+                <label className="admin-label">
+                  Seller Name
+                  <input
+                    type="text"
+                    maxLength={200}
+                    placeholder="LMN HOME FOODS"
+                    value={form.seller_name}
+                    onChange={(event) => setField("seller_name", event.target.value)}
+                  />
+                </label>
 
-              <label className="admin-label">
-                Company
-                <input
-                  type="text"
-                  maxLength={150}
-                  placeholder="ENOVIX"
-                  value={form.company}
-                  onChange={(event) => setField("company", event.target.value)}
-                />
-              </label>
+                <label className="admin-label">
+                  FSSAI Registration No
+                  <input
+                    type="text"
+                    maxLength={100}
+                    placeholder="23626028000989"
+                    value={form.fssai_registration}
+                    onChange={(event) => setField("fssai_registration", event.target.value)}
+                  />
+                </label>
 
-              <label className="admin-label admin-span-2">
-                Address
-                <textarea
-                  rows={4}
-                  maxLength={2000}
-                  placeholder={"Customer billing address\nStreet, area\nCity, state, PIN"}
-                  value={form.address}
-                  onChange={(event) => setField("address", event.target.value)}
-                />
-                <span className="admin-cell-muted">
-                  Billing address printed on the invoice. Line breaks are preserved.
-                </span>
-              </label>
+                <label className="admin-label">
+                  Udyam Registration No
+                  <input
+                    type="text"
+                    maxLength={100}
+                    placeholder="UDYAM-TS-09-0258019"
+                    value={form.udyam_registration}
+                    onChange={(event) => setField("udyam_registration", event.target.value)}
+                  />
+                </label>
 
-              <label className="admin-label admin-span-2">
-                Item description <span aria-hidden="true">*</span>
-                <input
-                  type="text"
-                  maxLength={255}
-                  placeholder="Premium Basmati Rice - 25kg pack"
-                  value={form.item_description}
-                  onChange={(event) => setField("item_description", event.target.value)}
-                  aria-invalid={fieldError("item_description") ? "true" : "false"}
-                />
-                {fieldError("item_description") && (
-                  <span className="bo-field-error">{fieldError("item_description")}</span>
-                )}
-              </label>
-
-              <label className="admin-label">
-                Quantity <span aria-hidden="true">*</span>
-                <input
-                  type="number"
-                  min="0.01"
-                  step="0.01"
-                  inputMode="decimal"
-                  value={form.qty}
-                  onChange={(event) => setField("qty", event.target.value)}
-                  aria-invalid={fieldError("qty") ? "true" : "false"}
-                />
-                {fieldError("qty") && <span className="bo-field-error">{fieldError("qty")}</span>}
-              </label>
-
-              <label className="admin-label">
-                Unit price (₹) <span aria-hidden="true">*</span>
-                <input
-                  type="number"
-                  min="0"
-                  step="0.01"
-                  inputMode="decimal"
-                  value={form.price}
-                  onChange={(event) => setField("price", event.target.value)}
-                  aria-invalid={fieldError("price") ? "true" : "false"}
-                />
-                {fieldError("price") && <span className="bo-field-error">{fieldError("price")}</span>}
-              </label>
-
-              <label className="admin-label">
-                Delivery charges (₹)
-                <input
-                  type="number"
-                  min="0"
-                  step="0.01"
-                  inputMode="decimal"
-                  value={form.delivery_charges}
-                  onChange={(event) => setField("delivery_charges", event.target.value)}
-                  aria-invalid={fieldError("delivery_charges") ? "true" : "false"}
-                />
-                {fieldError("delivery_charges") && (
-                  <span className="bo-field-error">{fieldError("delivery_charges")}</span>
-                )}
-              </label>
-            </div>
-
-            <div className="bo-calc-grid" aria-live="polite">
-              <div className="bo-calc-card">
-                <span>Item total (Qty × Price)</span>
-                <strong>{formatCurrency(itemTotal)}</strong>
+                <label className="admin-label admin-span-2">
+                  Seller Address
+                  <textarea
+                    rows={3}
+                    maxLength={2000}
+                    placeholder={"Seller address printed on the invoice\nStreet, area\nCity, state, PIN"}
+                    value={form.seller_address}
+                    onChange={(event) => setField("seller_address", event.target.value)}
+                  />
+                </label>
               </div>
-              <div className="bo-calc-card">
-                <span>Delivery charges</span>
-                <strong>{formatCurrency(deliveryNumber)}</strong>
-              </div>
-              <div className="bo-calc-card bo-calc-total">
-                <span>Grand total</span>
-                <strong>{formatCurrency(grandTotal)}</strong>
-              </div>
-            </div>
+            </section>
 
-            <div className="bo-issuer-box" aria-label="Automatically populated issuer details">
-              <strong>Invoice issuer (auto-populated)</strong>
-              <span>Company name: {issuer.companyName}</span>
-              <span>FSSAI Registration: {issuer.fssaiRegistration}</span>
-              <span>Udyam Registration: {issuer.udyamRegistration}</span>
-              <span>These seller details are applied automatically and are not edited here.</span>
-            </div>
+            <section className="bo-form-section">
+              <h2>Order Details</h2>
+
+              <div className="admin-form-grid">
+                <label className="admin-label">
+                  Order Date <span aria-hidden="true">*</span>
+                  <IndianDateInput
+                    value={form.date}
+                    onChange={(value) => setField("date", value)}
+                    aria-invalid={fieldError("date") ? "true" : "false"}
+                  />
+                  {fieldError("date") && <span className="bo-field-error">{fieldError("date")}</span>}
+                </label>
+
+                <label className="admin-label">
+                  Company / Billed To
+                  <input
+                    type="text"
+                    maxLength={150}
+                    placeholder="ENOVIX"
+                    value={form.company}
+                    onChange={(event) => setField("company", event.target.value)}
+                  />
+                </label>
+
+                <label className="admin-label admin-span-2">
+                  Billing Address
+                  <textarea
+                    rows={4}
+                    maxLength={2000}
+                    placeholder={"Customer billing address\nStreet, area\nCity, state, PIN"}
+                    value={form.address}
+                    onChange={(event) => setField("address", event.target.value)}
+                  />
+                  <span className="admin-cell-muted">Line breaks are preserved on the invoice.</span>
+                </label>
+
+                <label className="admin-label admin-span-2">
+                  Item Description <span aria-hidden="true">*</span>
+                  <input
+                    type="text"
+                    maxLength={255}
+                    placeholder="Premium Basmati Rice - 25kg pack"
+                    value={form.item_description}
+                    onChange={(event) => setField("item_description", event.target.value)}
+                    aria-invalid={fieldError("item_description") ? "true" : "false"}
+                  />
+                  {fieldError("item_description") && (
+                    <span className="bo-field-error">{fieldError("item_description")}</span>
+                  )}
+                </label>
+
+                <label className="admin-label">
+                  Quantity <span aria-hidden="true">*</span>
+                  <input
+                    type="number"
+                    min="0.01"
+                    step="0.01"
+                    inputMode="decimal"
+                    value={form.qty}
+                    onChange={(event) => setField("qty", event.target.value)}
+                    aria-invalid={fieldError("qty") ? "true" : "false"}
+                  />
+                  {fieldError("qty") && <span className="bo-field-error">{fieldError("qty")}</span>}
+                </label>
+
+                <label className="admin-label">
+                  Unit Price (₹) <span aria-hidden="true">*</span>
+                  <input
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    inputMode="decimal"
+                    value={form.price}
+                    onChange={(event) => setField("price", event.target.value)}
+                    aria-invalid={fieldError("price") ? "true" : "false"}
+                  />
+                  {fieldError("price") && <span className="bo-field-error">{fieldError("price")}</span>}
+                </label>
+
+                <label className="admin-label">
+                  Delivery Charges (₹)
+                  <input
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    inputMode="decimal"
+                    value={form.delivery_charges}
+                    onChange={(event) => setField("delivery_charges", event.target.value)}
+                    aria-invalid={fieldError("delivery_charges") ? "true" : "false"}
+                  />
+                  {fieldError("delivery_charges") && (
+                    <span className="bo-field-error">{fieldError("delivery_charges")}</span>
+                  )}
+                </label>
+              </div>
+
+              <div className="bo-calc-grid" aria-live="polite">
+                <div className="bo-calc-card">
+                  <span>Item Total (Qty × Price)</span>
+                  <strong>{formatCurrency(itemTotal)}</strong>
+                </div>
+                <div className="bo-calc-card">
+                  <span>Delivery Charges</span>
+                  <strong>{formatCurrency(deliveryNumber)}</strong>
+                </div>
+                <div className="bo-calc-card bo-calc-total">
+                  <span>Grand Total</span>
+                  <strong>{formatCurrency(grandTotal)}</strong>
+                </div>
+              </div>
+            </section>
 
             <div className="admin-form-actions">
               <button className="button button-primary" type="submit" disabled={saving}>
-                {saving ? "Saving…" : isEdit ? "Save changes" : "Create bulk order"}
+                {saving ? "Saving…" : isEdit ? "Save Changes" : "Save Bulk Order"}
               </button>
               <Link className="button button-light" to={cancelTo}>
                 Cancel

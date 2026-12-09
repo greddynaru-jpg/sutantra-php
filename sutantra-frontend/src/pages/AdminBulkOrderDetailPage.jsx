@@ -3,7 +3,6 @@ import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import AdminLayout from "../components/AdminLayout";
 import BulkOrderInvoiceModal from "../components/bulk-orders/BulkOrderInvoiceModal";
 import {
-  deleteBulkOrder,
   downloadBulkOrderInvoice,
   getBulkOrder,
   openBulkOrderInvoicePdf
@@ -28,7 +27,6 @@ export default function AdminBulkOrderDetailPage() {
   const [reloadKey, setReloadKey] = useState(0);
   const [invoiceOpen, setInvoiceOpen] = useState(false);
   const [busy, setBusy] = useState("");
-  const [deleting, setDeleting] = useState(false);
 
   useEffect(() => {
     if (location.state?.notice) {
@@ -86,31 +84,10 @@ export default function AdminBulkOrderDetailPage() {
     }
   }
 
-  async function remove() {
-    const confirmed = window.confirm(
-      `Delete bulk order #${id}${order?.company ? ` for ${order.company}` : ""}? This cannot be undone.`
-    );
-    if (!confirmed) return;
-
-    setDeleting(true);
-    setError("");
-
-    try {
-      await deleteBulkOrder(id);
-      navigate("/admin/bulk-orders", {
-        state: { notice: `Bulk order #${id} deleted.` }
-      });
-    } catch (err) {
-      setError(err.message || "Unable to delete the bulk order.");
-    } finally {
-      setDeleting(false);
-    }
-  }
-
   return (
     <AdminLayout
       title={order ? `Bulk Order #${order.id}` : "Bulk Order"}
-      subtitle="Saved bulk order, billing address and invoice details."
+      subtitle="Saved seller details, customer details and invoice."
       actions={
         <div className="admin-page-actions">
           <Link className="button button-light" to="/admin/bulk-orders">
@@ -145,18 +122,50 @@ export default function AdminBulkOrderDetailPage() {
         ) : (
           <>
             <div className="admin-panel">
-              <h2>Order details</h2>
+              <h2>Seller Details</h2>
               <dl className="bo-detail-grid">
                 <div>
-                  <dt>Order date</dt>
-                  <dd>{formatDate(order.date)}</dd>
+                  <dt>Seller Name</dt>
+                  <dd>{order.sellerName || "—"}</dd>
                 </div>
                 <div>
-                  <dt>Company</dt>
+                  <dt>FSSAI Registration No</dt>
+                  <dd>{order.fssaiRegistration || "—"}</dd>
+                </div>
+                <div>
+                  <dt>Udyam Registration No</dt>
+                  <dd>{order.udyamRegistration || "—"}</dd>
+                </div>
+                <div className="bo-span-2">
+                  <dt>Seller Address</dt>
+                  <dd className="bo-address-full">{order.sellerAddress || "—"}</dd>
+                </div>
+              </dl>
+            </div>
+
+            <div className="admin-panel">
+              <h2>Customer / Company Details</h2>
+              <dl className="bo-detail-grid">
+                <div>
+                  <dt>Company / Billed To</dt>
                   <dd>{order.company}</dd>
                 </div>
+                <div className="bo-span-2">
+                  <dt>Billing Address</dt>
+                  <dd className="bo-address-full">{order.address || "—"}</dd>
+                </div>
+              </dl>
+            </div>
+
+            <div className="admin-panel">
+              <h2>Order Details</h2>
+              <dl className="bo-detail-grid">
                 <div>
-                  <dt>Item description</dt>
+                  <dt>Order Date</dt>
+                  <dd>{formatDate(order.date)}</dd>
+                </div>
+                <div className="bo-span-2">
+                  <dt>Item Description</dt>
                   <dd>{order.itemDescription}</dd>
                 </div>
                 <div>
@@ -164,44 +173,22 @@ export default function AdminBulkOrderDetailPage() {
                   <dd>{formatQty(order.qty)}</dd>
                 </div>
                 <div>
-                  <dt>Unit price</dt>
+                  <dt>Unit Price</dt>
                   <dd>{formatCurrency(order.price)}</dd>
                 </div>
                 <div>
-                  <dt>Item total</dt>
+                  <dt>Item Total</dt>
                   <dd>{formatCurrency(order.itemTotal)}</dd>
                 </div>
                 <div>
-                  <dt>Delivery charges</dt>
+                  <dt>Delivery Charges</dt>
                   <dd>{formatCurrency(order.deliveryCharges)}</dd>
                 </div>
                 <div>
-                  <dt>Grand total</dt>
+                  <dt>Grand Total</dt>
                   <dd>
                     <strong>{formatCurrency(order.grandTotal)}</strong>
                   </dd>
-                </div>
-                <div className="bo-span-2">
-                  <dt>Billing address</dt>
-                  <dd className="bo-address-full">{order.address || "—"}</dd>
-                </div>
-              </dl>
-            </div>
-
-            <div className="admin-panel">
-              <h2>Company registration</h2>
-              <dl className="bo-detail-grid">
-                <div>
-                  <dt>Company name</dt>
-                  <dd>{order.companyName}</dd>
-                </div>
-                <div>
-                  <dt>FSSAI Registration</dt>
-                  <dd>{order.fssaiRegistration}</dd>
-                </div>
-                <div>
-                  <dt>Udyam Registration</dt>
-                  <dd>{order.udyamRegistration}</dd>
                 </div>
               </dl>
             </div>
@@ -220,11 +207,11 @@ export default function AdminBulkOrderDetailPage() {
                   </dd>
                 </div>
                 <div>
-                  <dt>Invoice number</dt>
+                  <dt>Invoice Number</dt>
                   <dd>{order.invoiceNumber || "—"}</dd>
                 </div>
                 <div>
-                  <dt>Generated at</dt>
+                  <dt>Generated At</dt>
                   <dd>{order.invoiceGeneratedAt ? formatDateTime(order.invoiceGeneratedAt) : "—"}</dd>
                 </div>
               </dl>
@@ -234,15 +221,15 @@ export default function AdminBulkOrderDetailPage() {
                   className="button button-primary"
                   type="button"
                   onClick={() => setInvoiceOpen(true)}
-                  disabled={busy !== "" || deleting}
+                  disabled={busy !== ""}
                 >
-                  {order.invoiceGenerated ? "Preview invoice" : "Generate invoice"}
+                  {order.invoiceGenerated ? "Preview Invoice" : "Generate Invoice"}
                 </button>
                 <button
                   className="button button-light"
                   type="button"
                   onClick={handleDownload}
-                  disabled={busy !== "" || deleting}
+                  disabled={busy !== ""}
                 >
                   {busy === "download" ? "Downloading…" : "Download PDF"}
                 </button>
@@ -250,17 +237,9 @@ export default function AdminBulkOrderDetailPage() {
                   className="button button-light"
                   type="button"
                   onClick={handlePrint}
-                  disabled={busy !== "" || deleting}
+                  disabled={busy !== ""}
                 >
-                  {busy === "print" ? "Opening…" : "Print PDF"}
-                </button>
-                <button
-                  className="button button-light bo-danger-btn"
-                  type="button"
-                  onClick={remove}
-                  disabled={deleting || busy !== ""}
-                >
-                  {deleting ? "Deleting…" : "Delete"}
+                  {busy === "print" ? "Opening…" : "Print"}
                 </button>
               </div>
             </div>

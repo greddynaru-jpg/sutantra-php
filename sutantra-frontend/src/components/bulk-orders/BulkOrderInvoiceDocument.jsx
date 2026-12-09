@@ -2,24 +2,33 @@
  * Printable HTML preview of a Bulk Order invoice.
  *
  * The same canonical payload that feeds the PDF is rendered here, so the screen
- * preview and the downloaded document cannot disagree.
+ * preview and the downloaded document cannot disagree. Seller details come from
+ * the values saved with the order, never from hardcoded PDF text.
  */
 export default function BulkOrderInvoiceDocument({ invoice }) {
   if (!invoice) return null;
 
-  const issuer = invoice.issuer || {};
+  const seller = invoice.seller || {};
   const billTo = invoice.billTo || {};
   const items = invoice.items || [];
   const summary = invoice.summary || {};
-  const addressLines = billTo.addressLines || [];
+  const sellerAddressLines = seller.addressLines || [];
+  const billingAddressLines = billTo.addressLines || [];
 
   return (
     <article className="bo-invoice" aria-label="Bulk order invoice preview">
       <header className="bo-invoice-header">
-        <div>
-          <div className="bo-invoice-issuer">{issuer.name}</div>
-          <div className="bo-invoice-meta-line">FSSAI Registration No: {issuer.fssai}</div>
-          <div className="bo-invoice-meta-line">Udyam Registration No: {issuer.udyam}</div>
+        <div className="bo-invoice-seller-block">
+          <div className="bo-invoice-seller">{seller.name}</div>
+          <address className="bo-invoice-seller-address">
+            {sellerAddressLines.length > 0 ? (
+              sellerAddressLines.map((line, index) => <div key={index}>{line}</div>)
+            ) : (
+              <div>—</div>
+            )}
+          </address>
+          <div className="bo-invoice-meta-line">FSSAI Registration No: {seller.fssai}</div>
+          <div className="bo-invoice-meta-line">Udyam Registration No: {seller.udyam}</div>
         </div>
 
         <div className="bo-invoice-title">
@@ -46,8 +55,8 @@ export default function BulkOrderInvoiceDocument({ invoice }) {
         <div className="bo-invoice-company">{billTo.company}</div>
         <div className="bo-invoice-label">Billing Address</div>
         <address className="bo-invoice-address">
-          {addressLines.length > 0 ? (
-            addressLines.map((line, index) => <div key={index}>{line}</div>)
+          {billingAddressLines.length > 0 ? (
+            billingAddressLines.map((line, index) => <div key={index}>{line}</div>)
           ) : (
             <div>—</div>
           )}

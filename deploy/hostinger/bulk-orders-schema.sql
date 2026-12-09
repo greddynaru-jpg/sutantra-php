@@ -5,7 +5,8 @@
 -- against the same database configured in sutantra-api/.env (DB_DATABASE).
 --
 -- What this does:
---   • Adds the four Bulk Orders columns that the module needs.
+--   • Adds the five Bulk Orders columns that the module needs (including the
+--     editable per-order seller address).
 --   • Adds a UNIQUE index so each bulk order keeps one invoice number.
 --   • Does NOT create/drop tables, does NOT touch any other table, and does
 --     NOT modify or delete existing bulk_orders rows.
@@ -37,6 +38,15 @@ BEGIN
     ) THEN
         ALTER TABLE `bulk_orders`
             ADD COLUMN `delivery_charges` DECIMAL(12,2) NOT NULL DEFAULT 0.00 AFTER `price`;
+    END IF;
+
+    IF NOT EXISTS (
+        SELECT 1 FROM information_schema.COLUMNS
+        WHERE TABLE_SCHEMA = DATABASE()
+          AND TABLE_NAME = 'bulk_orders'
+          AND COLUMN_NAME = 'seller_address'
+    ) THEN
+        ALTER TABLE `bulk_orders` ADD COLUMN `seller_address` TEXT NULL AFTER `company_name`;
     END IF;
 
     IF NOT EXISTS (
@@ -87,6 +97,7 @@ DROP PROCEDURE IF EXISTS ensure_bulk_orders_schema;
 -- ALTER TABLE `bulk_orders`
 --     ADD COLUMN `address` TEXT NULL AFTER `company`,
 --     ADD COLUMN `delivery_charges` DECIMAL(12,2) NOT NULL DEFAULT 0.00 AFTER `price`,
+--     ADD COLUMN `seller_address` TEXT NULL AFTER `company_name`,
 --     ADD COLUMN `invoice_number` VARCHAR(40) NULL AFTER `udyam_registration`,
 --     ADD COLUMN `invoice_generated_at` TIMESTAMP NULL AFTER `invoice_number`,
 --     ADD UNIQUE KEY `bulk_orders_invoice_number_unique` (`invoice_number`);

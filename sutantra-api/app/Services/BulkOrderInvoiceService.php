@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Models\BulkOrder;
+use App\Services\Finance\Money;
 use App\Services\Identification\BulkOrderInvoiceNumberService;
 use App\Support\IndianFormat;
 use Illuminate\Support\Facades\DB;
@@ -52,7 +53,7 @@ final class BulkOrderInvoiceService
     public function payload(BulkOrder $order): array
     {
         $itemTotal = $order->item_total;
-        $delivery = \App\Services\Finance\Money::format($order->delivery_charges);
+        $delivery = Money::format($order->delivery_charges);
         $grandTotal = $order->grand_total;
 
         $addressLines = $this->addressLines($order->address);
@@ -61,10 +62,12 @@ final class BulkOrderInvoiceService
             'invoiceNumber' => (string) $order->invoice_number,
             'invoiceDate' => IndianFormat::date($order->invoice_generated_at ?? now()),
             'orderDate' => IndianFormat::date($order->date),
-            'issuer' => [
-                'name' => (string) ($order->company_name ?: BulkOrder::ISSUER_NAME),
-                'fssai' => (string) ($order->fssai_registration ?: BulkOrder::ISSUER_FSSAI),
-                'udyam' => (string) ($order->udyam_registration ?: BulkOrder::ISSUER_UDYAM),
+            'seller' => [
+                'name' => (string) ($order->company_name ?: BulkOrder::SELLER_NAME),
+                'address' => (string) ($order->seller_address ?? ''),
+                'addressLines' => $this->addressLines($order->seller_address),
+                'fssai' => (string) ($order->fssai_registration ?: BulkOrder::SELLER_FSSAI),
+                'udyam' => (string) ($order->udyam_registration ?: BulkOrder::SELLER_UDYAM),
             ],
             'billTo' => [
                 'company' => (string) ($order->company ?: BulkOrder::DEFAULT_COMPANY),

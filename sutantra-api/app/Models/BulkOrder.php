@@ -9,18 +9,19 @@ use Illuminate\Database\Eloquent\Model;
  * A manually entered corporate/company bulk order.
  *
  * Bulk orders are completely independent of customer checkout orders. The
- * table already existed before this module; the issuer columns carry database
- * defaults so new records are populated automatically.
+ * table already existed before this module; the seller columns carry database
+ * defaults so new records are populated automatically, and the seller details
+ * remain editable per order.
  */
 class BulkOrder extends Model
 {
     /** Customer company default used when the field is left empty. */
     public const DEFAULT_COMPANY = 'ENOVIX';
 
-    /** Issuer identity printed on every bulk order invoice. */
-    public const ISSUER_NAME = 'LMN HOME FOODS';
-    public const ISSUER_FSSAI = '23626028000989';
-    public const ISSUER_UDYAM = 'UDYAM-TS-09-0258019';
+    /** Default seller identity pre-filled for new bulk orders. */
+    public const SELLER_NAME = 'LMN HOME FOODS';
+    public const SELLER_FSSAI = '23626028000989';
+    public const SELLER_UDYAM = 'UDYAM-TS-09-0258019';
 
     protected $table = 'bulk_orders';
 
@@ -33,6 +34,7 @@ class BulkOrder extends Model
         'price',
         'delivery_charges',
         'company_name',
+        'seller_address',
         'fssai_registration',
         'udyam_registration',
         'invoice_number',

@@ -75,15 +75,24 @@ final class BulkOrderInvoicePdfGenerator
 
     private function drawHeader(): void
     {
-        $issuer = $this->invoice['issuer'] ?? [];
+        $seller = $this->invoice['seller'] ?? [];
         $right = self::PAGE_WIDTH - self::MARGIN;
         $top = self::PAGE_HEIGHT - self::MARGIN;
 
-        $this->text(self::MARGIN, $top, strtoupper((string) ($issuer['name'] ?? '')), 20, true, self::GREEN);
-        $leftY = $top - 20;
-        $this->text(self::MARGIN, $leftY, 'FSSAI Registration No: '.(string) ($issuer['fssai'] ?? ''), 9, false, self::MUTED);
+        $this->text(self::MARGIN, $top, strtoupper((string) ($seller['name'] ?? '')), 20, true, self::GREEN);
+        $leftY = $top - 18;
+
+        foreach (($seller['addressLines'] ?? []) as $line) {
+            foreach ($this->wrap((string) $line, 300, 9) as $wrapped) {
+                $leftY -= 11;
+                $this->text(self::MARGIN, $leftY, $wrapped, 9, false, self::INK);
+            }
+        }
+
+        $leftY -= 6;
+        $this->text(self::MARGIN, $leftY, 'FSSAI Registration No: '.(string) ($seller['fssai'] ?? ''), 9, false, self::MUTED);
         $leftY -= 12;
-        $this->text(self::MARGIN, $leftY, 'Udyam Registration No: '.(string) ($issuer['udyam'] ?? ''), 9, false, self::MUTED);
+        $this->text(self::MARGIN, $leftY, 'Udyam Registration No: '.(string) ($seller['udyam'] ?? ''), 9, false, self::MUTED);
 
         $this->textRight($right, $top, 'INVOICE', 18, true, self::INK);
         $rightY = $top - 22;

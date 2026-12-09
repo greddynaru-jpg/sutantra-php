@@ -23,114 +23,24 @@ class BulkOrderController extends Controller
 
     /**
      * GET /api/admin/bulk-orders
+     *
+     * Deliberately simple: newest first, paginated. No filters or dashboard
+     * aggregates — the Bulk Orders page is a plain list.
      */
     public function index(Request $request): JsonResponse
     {
-        $filters = $request->validate([
-            'search' => ['nullable', 'string', 'max:255'],
-            'company' => ['nullable', 'string', 'max:150'],
-            'item_description' => ['nullable', 'string', 'max:255'],
-            'address' => ['nullable', 'string', 'max:255'],
-            'order_id' => ['nullable', 'integer', 'min:1'],
-            'invoice_number' => ['nullable', 'string', 'max:40'],
-            'date_from' => ['nullable', 'date_format:Y-m-d'],
-            'date_to' => ['nullable', 'date_format:Y-m-d'],
-            'invoice_status' => ['nullable', 'in:generated,not_generated'],
-            'sort' => ['nullable', 'in:date,company,qty,price,item_total,grand_total,created_at'],
-            'direction' => ['nullable', 'in:asc,desc'],
-            'per_page' => ['nullable', 'integer', 'min:1', 'max:100'],
+        $validated = $request->validate([
             'page' => ['nullable', 'integer', 'min:1'],
+            'per_page' => ['nullable', 'integer', 'min:1', 'max:100'],
         ]);
 
-        if (
-            isset($filters['date_from'], $filters['date_to'])
-            && $filters['date_from'] !== null
-            && $filters['date_to'] !== null
-            && $filters['date_from'] > $filters['date_to']
-        ) {
-            return response()->json([
-                'message' => 'The start date cannot be after the end date.',
-                'errors' => ['date_to' => ['The end date must be on or after the start date.']],
-            ], 422);
-        }
+        $perPage = (int) ($validated['per_page'] ?? 20);
 
-        $query = BulkOrder::query();
-
-        if (! empty($filters['search'])) {
-            $search = trim((string) $filters['search']);
-
-            $query->where(function ($builder) use ($search): void {
-                $like = '%'.$search.'%';
-                $builder->where('company', 'like', $like)
-                    ->orWhere('item_description', 'like', $like)
-                    ->orWhere('address', 'like', $like)
-                    ->orWhere('invoice_number', 'like', $like);
-
-                if (ctype_digit($search)) {
-                    $builder->orWhere('id', (int) $search);
-                }
-            });
-        }
-
-        if (! empty($filters['company'])) {
-            $query->where('company', 'like', '%'.trim((string) $filters['company']).'%');
-        }
-
-        if (! empty($filters['item_description'])) {
-            $query->where('item_description', 'like', '%'.trim((string) $filters['item_description']).'%');
-        }
-
-        if (! empty($filters['address'])) {
-            $query->where('address', 'like', '%'.trim((string) $filters['address']).'%');
-        }
-
-        if (! empty($filters['order_id'])) {
-            $query->whereKey((int) $filters['order_id']);
-        }
-
-        if (! empty($filters['invoice_number'])) {
-            $query->where('invoice_number', 'like', '%'.trim((string) $filters['invoice_number']).'%');
-        }
-
-        if (! empty($filters['date_from'])) {
-            $query->whereDate('date', '>=', $filters['date_from']);
-        }
-
-        if (! empty($filters['date_to'])) {
-            $query->whereDate('date', '<=', $filters['date_to']);
-        }
-
-        if (($filters['invoice_status'] ?? null) === 'generated') {
-            $query->whereNotNull('invoice_number')->where('invoice_number', '<>', '');
-        } elseif (($filters['invoice_status'] ?? null) === 'not_generated') {
-            $query->where(function ($builder): void {
-                $builder->whereNull('invoice_number')->orWhere('invoice_number', '');
-            });
-        }
-
-        $summaryRow = (clone $query)
-            ->reorder()
-            ->selectRaw(
-                'COUNT(*) as total_orders, '
-                .'COALESCE(SUM(qty), 0) as total_qty, '
-                .'COALESCE(SUM(qty * price + delivery_charges), 0) as total_value, '
-                ."COALESCE(SUM(CASE WHEN invoice_number IS NOT NULL AND invoice_number <> '' THEN 1 ELSE 0 END), 0) as total_invoices"
-            )
-            ->first();
-
-        $sort = $filters['sort'] ?? 'date';
-        $direction = $filters['direction'] ?? 'desc';
-        $perPage = (int) ($filters['per_page'] ?? 20);
-
-        match ($sort) {
-            'item_total' => $query->orderByRaw('(qty * price) '.$direction),
-            'grand_total' => $query->orderByRaw('(qty * price + delivery_charges) '.$direction),
-            default => $query->orderBy($sort, $direction),
-        };
-
-        $query->orderByDesc('id');
-
-        $paginator = $query->paginate($perPage)->appends($request->query());
+        $paginator = BulkOrder::query()
+            ->orderByDesc('date')
+            ->orderByDesc('id')
+            ->paginate($perPage)
+            ->appends($request->query());
 
         return response()->json([
             'data' => BulkOrderResource::collection($paginator->items())->resolve(),
@@ -141,12 +51,6 @@ class BulkOrderController extends Controller
                 'total' => $paginator->total(),
                 'from' => $paginator->firstItem(),
                 'to' => $paginator->lastItem(),
-            ],
-            'summary' => [
-                'totalOrders' => (int) $summaryRow->total_orders,
-                'totalQty' => (float) $summaryRow->total_qty,
-                'totalValue' => (float) $summaryRow->total_value,
-                'totalInvoices' => (int) $summaryRow->total_invoices,
             ],
         ]);
     }
@@ -168,15 +72,16 @@ class BulkOrderController extends Controller
 
         $order = DB::transaction(fn (): BulkOrder => BulkOrder::create([
             'date' => $data['date'],
-            'company' => $this->company($data['company'] ?? null),
+            'company' => $this->valueOrDefault($data['company'] ?? null, BulkOrder::DEFAULT_COMPANY),
             'address' => $data['address'] ?? null,
             'item_description' => $data['item_description'],
             'qty' => $data['qty'],
             'price' => $data['price'],
             'delivery_charges' => $data['delivery_charges'] ?? 0,
-            'company_name' => BulkOrder::ISSUER_NAME,
-            'fssai_registration' => BulkOrder::ISSUER_FSSAI,
-            'udyam_registration' => BulkOrder::ISSUER_UDYAM,
+            'company_name' => $this->valueOrDefault($data['seller_name'] ?? null, BulkOrder::SELLER_NAME),
+            'seller_address' => $data['seller_address'] ?? null,
+            'fssai_registration' => $this->valueOrDefault($data['fssai_registration'] ?? null, BulkOrder::SELLER_FSSAI),
+            'udyam_registration' => $this->valueOrDefault($data['udyam_registration'] ?? null, BulkOrder::SELLER_UDYAM),
         ]));
 
         return response()->json(['data' => new BulkOrderResource($order)], 201);
@@ -197,10 +102,26 @@ class BulkOrderController extends Controller
             }
 
             if (array_key_exists('company', $data)) {
-                $bulkOrder->company = $this->company($data['company']);
+                $bulkOrder->company = $this->valueOrDefault($data['company'], BulkOrder::DEFAULT_COMPANY);
             }
 
-            // Issuer columns are intentionally preserved on update.
+            // Seller details are editable and saved with the order.
+            if (array_key_exists('seller_name', $data)) {
+                $bulkOrder->company_name = $this->valueOrDefault($data['seller_name'], BulkOrder::SELLER_NAME);
+            }
+
+            if (array_key_exists('seller_address', $data)) {
+                $bulkOrder->seller_address = $data['seller_address'];
+            }
+
+            if (array_key_exists('fssai_registration', $data)) {
+                $bulkOrder->fssai_registration = $this->valueOrDefault($data['fssai_registration'], BulkOrder::SELLER_FSSAI);
+            }
+
+            if (array_key_exists('udyam_registration', $data)) {
+                $bulkOrder->udyam_registration = $this->valueOrDefault($data['udyam_registration'], BulkOrder::SELLER_UDYAM);
+            }
+
             $bulkOrder->save();
         });
 
@@ -269,10 +190,10 @@ class BulkOrderController extends Controller
         ]);
     }
 
-    private function company(?string $company): string
+    private function valueOrDefault(?string $value, string $default): string
     {
-        $company = trim((string) $company);
+        $value = trim((string) $value);
 
-        return $company === '' ? BulkOrder::DEFAULT_COMPANY : $company;
+        return $value === '' ? $default : $value;
     }
 }
