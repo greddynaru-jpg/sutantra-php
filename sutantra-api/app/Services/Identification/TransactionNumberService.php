@@ -53,6 +53,14 @@ final class TransactionNumberService
         return $this->generate('partner_transaction_payment', '-');
     }
 
+    public function generateBulkOrderInvoiceNumber(): string
+    {
+        // Bulk order invoices use BULKORD-<timestamp>-<suffix>, matching the
+        // documented prefix and format while leaving all existing document
+        // sequences and formats untouched.
+        return $this->generate('bulk_order_invoice', '-');
+    }
+
     /**
      * Check whether a candidate number already exists. Payment numbers are
      * validated across both payment tables so PAY identifiers never overlap.
@@ -70,6 +78,9 @@ final class TransactionNumberService
                 ->exists(),
             'partner_transaction_payment' => DB::table('partner_transaction_payments')
                 ->where('payment_number', $number)
+                ->exists(),
+            'bulk_order_invoice' => DB::table('bulk_orders')
+                ->where('invoice_number', $number)
                 ->exists(),
             default => throw new RuntimeException("Unknown transaction identification type [{$type}]."),
         };

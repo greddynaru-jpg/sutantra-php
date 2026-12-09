@@ -281,7 +281,7 @@ class BulkOrderTest extends TestCase
 
         $number = $first['invoiceNumber'];
 
-        $this->assertMatchesRegularExpression('/^BULKINV-\d{4,}$/', $number);
+        $this->assertMatchesRegularExpression('/^BULKORD-\d{12}-[A-Z0-9]{4}$/', $number);
         $this->assertNotEmpty($first['invoiceDate']);
         $this->assertSame('CUSTOM SELLER PVT LTD', $first['seller']['name']);
         $this->assertSame("77 Seller Street\nChennai 600001", $first['seller']['address']);
@@ -303,8 +303,63 @@ class BulkOrderTest extends TestCase
             'invoice_number' => $number,
         ]);
 
+        // The generated number is visible in the list response, which feeds
+        // the Invoice Number column.
+        $this->actingAs($admin, 'sanctum')
+            ->getJson('/api/admin/bulk-orders')
+            ->assertOk()
+            ->assertJsonPath('data.0.invoiceNumber', $number)
+            ->assertJsonPath('data.0.invoiceGenerated', true);
+
         $this->assertNotNull(BulkOrder::query()->find($order->id)->invoice_generated_at);
         $this->assertSame(1, BulkOrder::query()->count());
+    }
+
+    public function test_editing_an_order_does_not_generate_or_replace_the_invoice_number(): void
+    {
+        $order = $this->makeOrder();
+        $admin = $this->admin();
+
+        $number = $this->actingAs($admin, 'sanctum')
+            ->getJson('/api/admin/bulk-orders/'.$order->id.'/invoice')
+            ->assertOk()
+            ->json('data.invoiceNumber');
+
+        $this->actingAs($admin, 'sanctum')
+            ->putJson('/api/admin/bulk-orders/'.$order->id, [
+                'item_description' => 'Edited item',
+                'qty' => 4,
+                'price' => 75,
+            ])
+            ->assertOk()
+            ->assertJsonPath('data.invoiceNumber', $number);
+
+        $this->assertSame($number, BulkOrder::query()->find($order->id)->invoice_number);
+
+        $this->actingAs($admin, 'sanctum')
+            ->getJson('/api/admin/bulk-orders/'.$order->id.'/invoice')
+            ->assertOk()
+            ->assertJsonPath('data.invoiceNumber', $number);
+    }
+
+    public function test_each_bulk_order_receives_a_different_invoice_number(): void
+    {
+        $admin = $this->admin();
+        $first = $this->makeOrder();
+        $second = $this->makeOrder();
+
+        $firstNumber = $this->actingAs($admin, 'sanctum')
+            ->getJson('/api/admin/bulk-orders/'.$first->id.'/invoice')
+            ->assertOk()
+            ->json('data.invoiceNumber');
+
+        $secondNumber = $this->actingAs($admin, 'sanctum')
+            ->getJson('/api/admin/bulk-orders/'.$second->id.'/invoice')
+            ->assertOk()
+            ->json('data.invoiceNumber');
+
+        $this->assertNotSame($firstNumber, $secondNumber);
+        $this->assertSame(2, BulkOrder::query()->whereNotNull('invoice_number')->count());
     }
 
     public function test_invoice_pdf_uses_saved_seller_details_for_preview_and_download(): void
@@ -329,6 +384,10 @@ class BulkOrderTest extends TestCase
         $this->assertStringContainsString('77 Seller Street', $content);
         $this->assertStringContainsString('Chennai 600001', $content);
 
+        $order->refresh();
+        $number = $order->invoice_number;
+        $this->assertNotNull($number);
+
         $download = $this->actingAs($admin, 'sanctum')
             ->get('/api/admin/bulk-orders/'.$order->id.'/invoice/download');
 
@@ -338,7 +397,7 @@ class BulkOrderTest extends TestCase
 
         // Preview/download reuse the same order and invoice number (no duplicates).
         $order->refresh();
-        $this->assertNotNull($order->invoice_number);
+        $this->assertSame($number, $order->invoice_number);
         $this->assertSame(1, BulkOrder::query()->count());
     }
 }

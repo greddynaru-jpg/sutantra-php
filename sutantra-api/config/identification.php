@@ -18,6 +18,7 @@ return [
             'refund' => 'REF-',
             'partner_transaction' => 'PTR-',
             'partner_transaction_payment' => 'PTP-',
+            'bulk_order_invoice' => 'BULKORD-',
         ],
         'timestamp_format' => 'ymdHis',
         'suffix_length' => 4,

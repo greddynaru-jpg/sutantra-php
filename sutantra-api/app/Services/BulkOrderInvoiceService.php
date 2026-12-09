@@ -6,7 +6,9 @@ use App\Models\BulkOrder;
 use App\Services\Finance\Money;
 use App\Services\Identification\BulkOrderInvoiceNumberService;
 use App\Support\IndianFormat;
+use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\DB;
+use RuntimeException;
 
 /**
  * Builds the canonical invoice payload for a single Bulk Order and owns the
@@ -39,11 +41,26 @@ final class BulkOrderInvoiceService
                 return $fresh;
             }
 
-            $fresh->invoice_number = $this->numbers->next();
-            $fresh->invoice_generated_at = now();
-            $fresh->save();
+            // The central generator checks for an existing number, while the
+            // unique index on invoice_number is the final concurrency guard.
+            // Retry the rare cross-order random collision instead of exposing
+            // a database error to the admin.
+            for ($attempt = 0; $attempt < 5; $attempt++) {
+                $fresh->invoice_number = $this->numbers->next();
+                $fresh->invoice_generated_at = now();
 
-            return $fresh->fresh();
+                try {
+                    $fresh->save();
+
+                    return $fresh->fresh();
+                } catch (QueryException $exception) {
+                    if (! $this->isDuplicateKey($exception)) {
+                        throw $exception;
+                    }
+                }
+            }
+
+            throw new RuntimeException('Unable to assign a unique bulk order invoice number.');
         });
     }
 
@@ -101,6 +118,12 @@ final class BulkOrderInvoiceService
     private function hasInvoice(BulkOrder $order): bool
     {
         return $order->invoice_number !== null && $order->invoice_number !== '';
+    }
+
+    private function isDuplicateKey(QueryException $exception): bool
+    {
+        return (string) ($exception->errorInfo[0] ?? '') === '23000'
+            || (int) ($exception->errorInfo[1] ?? 0) === 1062;
     }
 
     /**

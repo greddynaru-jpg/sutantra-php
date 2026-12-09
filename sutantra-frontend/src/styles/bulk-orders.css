@@ -38,11 +38,90 @@
   white-space: nowrap;
 }
 
+.bo-table {
+  min-width: 1040px;
+}
+
+.bo-order-number {
+  color: var(--green, #285943);
+  font-weight: 700;
+}
+
 .bo-actions {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   align-items: center;
-  gap: 8px;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+.bo-action-icon {
+  display: inline-grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 1px solid var(--line, #e3ded3);
+  border-radius: 9px;
+  background: #ffffff;
+  color: var(--green, #285943);
+  text-decoration: none;
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.bo-action-icon:hover:not(:disabled) {
+  border-color: var(--green, #285943);
+  background: #f7f3eb;
+}
+
+.bo-action-icon:focus-visible {
+  outline: 2px solid var(--green, #285943);
+  outline-offset: 2px;
+}
+
+.bo-action-icon:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+
+.bo-action-icon.is-pending {
+  border-color: #e6dccb;
+  background: #fffdf7;
+  color: #8a6d3b;
+}
+
+.bo-action-icon.is-pending:hover:not(:disabled) {
+  border-color: #8a6d3b;
+  background: #fff8e8;
+}
+
+.bo-action-icon.is-danger {
+  border-color: #f1cbc4;
+  background: #fff8f6;
+  color: #b42318;
+}
+
+.bo-action-icon.is-danger:hover:not(:disabled) {
+  border-color: #b42318;
+  background: #fff0ed;
+}
+
+.bo-invoice-cell {
+  white-space: nowrap;
+}
+
+.bo-invoice-number {
+  color: var(--green, #285943);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+
+.bo-invoice-pending {
+  color: var(--muted, #6b6b6b);
+  font-size: 11px;
+  font-style: italic;
 }
 
 .bo-badge {
