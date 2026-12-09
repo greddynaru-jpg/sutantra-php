@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\Api\Admin\BulkOrderController;
 use App\Http\Controllers\Api\Admin\HomePageBannerController;
 use App\Http\Controllers\Api\Admin\HomePageLogoController;
 use App\Http\Controllers\Api\Admin\HomePagePolicyController;
@@ -172,6 +173,17 @@ Route::middleware('auth:sanctum')->prefix('admin')->group(function () {
         Route::get('/orders', [AdminOrderController::class, 'index']);
         Route::get('/orders/{order}', [AdminOrderController::class, 'show']);
         Route::patch('/orders/{order}/status', [AdminOrderController::class, 'updateStatus']);
+
+        // Bulk Orders: corporate/company orders entered manually by staff.
+        // Completely separate from customer checkout orders and payments.
+        Route::get('/bulk-orders', [BulkOrderController::class, 'index']);
+        Route::post('/bulk-orders', [BulkOrderController::class, 'store']);
+        Route::get('/bulk-orders/{bulkOrder}/invoice/pdf', [BulkOrderController::class, 'invoicePdf']);
+        Route::get('/bulk-orders/{bulkOrder}/invoice/download', [BulkOrderController::class, 'invoiceDownload']);
+        Route::get('/bulk-orders/{bulkOrder}/invoice', [BulkOrderController::class, 'invoice']);
+        Route::get('/bulk-orders/{bulkOrder}', [BulkOrderController::class, 'show']);
+        Route::match(['put', 'patch'], '/bulk-orders/{bulkOrder}', [BulkOrderController::class, 'update']);
+        Route::delete('/bulk-orders/{bulkOrder}', [BulkOrderController::class, 'destroy']);
 
         // User management is reachable by both administrators, but the
         // controller enforces the finer rules: an ADMIN may only manage

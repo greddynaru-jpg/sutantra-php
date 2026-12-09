@@ -1,6 +1,9 @@
 import { Navigate, Route, Routes, useLocation } from "react-router-dom";
 import { roleHome, useAuth } from "./contexts/AuthContext";
 import AdminBannersPage from "./pages/AdminBannersPage";
+import AdminBulkOrderDetailPage from "./pages/AdminBulkOrderDetailPage";
+import AdminBulkOrderFormPage from "./pages/AdminBulkOrderFormPage";
+import AdminBulkOrdersPage from "./pages/AdminBulkOrdersPage";
 import AdminCategoriesPage from "./pages/AdminCategoriesPage";
 import AdminCustomersPage from "./pages/AdminCustomersPage";
 import AdminDashboardPage from "./pages/AdminDashboardPage";
@@ -159,6 +162,24 @@ export default function App() {
       <Route
         path="/admin/orders"
         element={<RequireAuth roles={["ADMIN", "SUPER_ADMIN"]}><AdminOrdersPage /></RequireAuth>}
+      />
+      {/* Bulk Orders: corporate orders entered manually by staff. They are
+          fully separate from customer checkout orders. */}
+      <Route
+        path="/admin/bulk-orders"
+        element={<RequireAuth roles={["ADMIN", "SUPER_ADMIN"]}><AdminBulkOrdersPage /></RequireAuth>}
+      />
+      <Route
+        path="/admin/bulk-orders/new"
+        element={<RequireAuth roles={["ADMIN", "SUPER_ADMIN"]}><AdminBulkOrderFormPage /></RequireAuth>}
+      />
+      <Route
+        path="/admin/bulk-orders/:id"
+        element={<RequireAuth roles={["ADMIN", "SUPER_ADMIN"]}><AdminBulkOrderDetailPage /></RequireAuth>}
+      />
+      <Route
+        path="/admin/bulk-orders/:id/edit"
+        element={<RequireAuth roles={["ADMIN", "SUPER_ADMIN"]}><AdminBulkOrderFormPage /></RequireAuth>}
       />
       <Route
         path="/admin/order-statuses"

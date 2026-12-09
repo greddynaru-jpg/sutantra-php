@@ -96,6 +96,7 @@ export const ADMIN_NAV_GROUPS = [
     icon: "orders",
     items: [
       { to: "/admin/orders", title: "Order Management", note: "View and manage customer orders." },
+      { to: "/admin/bulk-orders", title: "Bulk Orders", note: "Manage corporate bulk orders and generate invoices." },
       { to: "/admin/order-statuses", title: "Order Status Management", note: "Configure order status definitions." }
     ]
   },
