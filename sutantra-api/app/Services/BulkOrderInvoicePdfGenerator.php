@@ -82,14 +82,34 @@ final class BulkOrderInvoicePdfGenerator
         $this->text(self::MARGIN, $top, strtoupper((string) ($seller['name'] ?? '')), 20, true, self::GREEN);
         $leftY = $top - 18;
 
-        foreach (($seller['addressLines'] ?? []) as $line) {
-            foreach ($this->wrap((string) $line, 300, 9) as $wrapped) {
-                $leftY -= 11;
-                $this->text(self::MARGIN, $leftY, $wrapped, 9, false, self::INK);
+        // Render the seller address on one line (as required) so it never
+        // collides with the FSSAI line below. If an unusually long address
+        // would overflow the left column, reduce font size slightly rather
+        // than wrapping onto a second line.
+        $addressLines = array_values(array_filter(
+            array_map(
+                static fn ($line): string => rtrim(trim((string) $line), ','),
+                $seller['addressLines'] ?? []
+            ),
+            static fn (string $line): bool => $line !== ''
+        ));
+        $address = trim((string) preg_replace('/\s+/', ' ', implode(', ', $addressLines)));
+
+        if ($address !== '') {
+            $size = 9.0;
+            // Keep a clear gap from the right-hand invoice metadata column.
+            $maxWidth = $right - self::MARGIN - 190.0;
+
+            while ($size > 5.0 && $this->textWidth($address, $size) > $maxWidth) {
+                $size -= 0.25;
             }
+
+            $leftY -= 12;
+            $this->text(self::MARGIN, $leftY, $address, $size, false, self::INK);
         }
 
-        $leftY -= 6;
+        // Keep clear vertical separation so FSSAI never overlaps the address.
+        $leftY -= $address === '' ? 12 : 14;
         $this->text(self::MARGIN, $leftY, 'FSSAI Registration No: '.(string) ($seller['fssai'] ?? ''), 9, false, self::MUTED);
         $leftY -= 12;
         $this->text(self::MARGIN, $leftY, 'Udyam Registration No: '.(string) ($seller['udyam'] ?? ''), 9, false, self::MUTED);

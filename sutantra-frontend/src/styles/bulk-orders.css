@@ -286,7 +286,7 @@
 }
 
 .bo-invoice-seller-block {
-  max-width: 58%;
+  max-width: 64%;
 }
 
 .bo-invoice-seller {
@@ -300,9 +300,10 @@
 .bo-invoice-seller-address {
   margin: 4px 0 6px;
   color: #3f3f3a;
-  font-size: 12px;
+  font-size: 11px;
   font-style: normal;
   line-height: 1.5;
+  white-space: nowrap;
 }
 
 .bo-invoice-meta-line {

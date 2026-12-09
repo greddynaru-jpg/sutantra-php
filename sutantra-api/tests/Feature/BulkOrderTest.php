@@ -362,6 +362,64 @@ class BulkOrderTest extends TestCase
         $this->assertSame(2, BulkOrder::query()->whereNotNull('invoice_number')->count());
     }
 
+    public function test_invoice_pdf_keeps_the_seller_address_on_one_line_above_fssai(): void
+    {
+        $address = "E-703, ACCURATE WIND CHIMES, NARSINGI, HYDERABAD, TELANGANA – 500075, INDIA";
+        $order = $this->makeOrder(['seller_address' => $address]);
+
+        $content = (string) $this->actingAs($this->admin(), 'sanctum')
+            ->get('/api/admin/bulk-orders/'.$order->id.'/invoice/pdf')
+            ->assertOk()
+            ->getContent();
+
+        // The PDF writer converts the en dash to ASCII, but the complete
+        // address must remain one uninterrupted text line.
+        $normalized = 'E-703, ACCURATE WIND CHIMES, NARSINGI, HYDERABAD, TELANGANA - 500075, INDIA';
+        $this->assertSame(1, substr_count($content, $normalized));
+        $this->assertStringContainsString('FSSAI Registration No: '.BulkOrder::SELLER_FSSAI, $content);
+
+        preg_match_all(
+            '/BT \/F\d ([\d.]+) Tf [\d.]+ [\d.]+ [\d.]+ rg ([\d.]+) ([\d.]+) Td \((.*?)\) Tj ET/s',
+            $content,
+            $matches,
+            PREG_SET_ORDER
+        );
+
+        $addressLine = null;
+        $fssaiLine = null;
+        $invoiceNumberLine = null;
+
+        foreach ($matches as $match) {
+            if (str_contains($match[4], 'E-703')) {
+                $addressLine = $match;
+            }
+
+            if (str_contains($match[4], 'FSSAI Registration No:')) {
+                $fssaiLine = $match;
+            }
+
+            if (str_contains($match[4], 'Invoice No:')) {
+                $invoiceNumberLine = $match;
+            }
+        }
+
+        $this->assertNotNull($addressLine, 'The seller address was not rendered as a single PDF text line.');
+        $this->assertNotNull($fssaiLine, 'The FSSAI line was not rendered in the PDF.');
+        $this->assertNotNull($invoiceNumberLine, 'The invoice metadata line was not rendered in the PDF.');
+
+        $addressY = (float) $addressLine[3];
+        $fssaiY = (float) $fssaiLine[3];
+        $addressX = (float) $addressLine[2];
+        $addressSize = (float) $addressLine[1];
+        $invoiceNumberX = (float) $invoiceNumberLine[2];
+        $addressRight = $addressX + (strlen($normalized) * $addressSize * 0.51);
+
+        // FSSAI must sit below the address with a safe baseline gap, and the
+        // one-line address must stop before the right-hand metadata column.
+        $this->assertGreaterThanOrEqual(12.0, $addressY - $fssaiY);
+        $this->assertLessThanOrEqual($invoiceNumberX - 6.0, $addressRight);
+    }
+
     public function test_invoice_pdf_uses_saved_seller_details_for_preview_and_download(): void
     {
         $order = $this->makeOrder([
@@ -381,8 +439,7 @@ class BulkOrderTest extends TestCase
         // The generated PDF must carry the seller details saved with this order.
         $content = (string) $inline->getContent();
         $this->assertStringContainsString('CUSTOM SELLER PVT LTD', $content);
-        $this->assertStringContainsString('77 Seller Street', $content);
-        $this->assertStringContainsString('Chennai 600001', $content);
+        $this->assertStringContainsString('77 Seller Street, Chennai 600001', $content);
 
         $order->refresh();
         $number = $order->invoice_number;

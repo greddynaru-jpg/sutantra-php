@@ -12,7 +12,10 @@ export default function BulkOrderInvoiceDocument({ invoice }) {
   const billTo = invoice.billTo || {};
   const items = invoice.items || [];
   const summary = invoice.summary || {};
-  const sellerAddressLines = seller.addressLines || [];
+  const sellerAddress = (seller.addressLines || [])
+    .map((line) => String(line).trim().replace(/,$/, ""))
+    .filter(Boolean)
+    .join(", ");
   const billingAddressLines = billTo.addressLines || [];
 
   return (
@@ -21,11 +24,7 @@ export default function BulkOrderInvoiceDocument({ invoice }) {
         <div className="bo-invoice-seller-block">
           <div className="bo-invoice-seller">{seller.name}</div>
           <address className="bo-invoice-seller-address">
-            {sellerAddressLines.length > 0 ? (
-              sellerAddressLines.map((line, index) => <div key={index}>{line}</div>)
-            ) : (
-              <div>—</div>
-            )}
+            <div>{sellerAddress || "—"}</div>
           </address>
           <div className="bo-invoice-meta-line">FSSAI Registration No: {seller.fssai}</div>
           <div className="bo-invoice-meta-line">Udyam Registration No: {seller.udyam}</div>
