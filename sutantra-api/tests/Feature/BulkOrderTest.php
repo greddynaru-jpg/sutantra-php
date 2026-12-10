@@ -32,6 +32,7 @@ class BulkOrderTest extends TestCase
             'delivery_charges' => 200,
             'seller_name' => 'LMN HOME FOODS',
             'seller_address' => "12 Market Road\nHyderabad 500001",
+            'seller_phone' => '+91 98765 43210',
             'fssai_registration' => '23626028000989',
             'udyam_registration' => 'UDYAM-TS-09-0258019',
         ], $overrides);
@@ -52,6 +53,7 @@ class BulkOrderTest extends TestCase
             'delivery_charges' => 200,
             'company_name' => BulkOrder::SELLER_NAME,
             'seller_address' => "12 Market Road\nHyderabad 500001",
+            'seller_phone' => '+91 98765 43210',
             'fssai_registration' => BulkOrder::SELLER_FSSAI,
             'udyam_registration' => BulkOrder::SELLER_UDYAM,
         ], $overrides));
@@ -83,6 +85,7 @@ class BulkOrderTest extends TestCase
         $this->assertSame('ENOVIX', $data['company']);
         $this->assertSame('LMN HOME FOODS', $data['sellerName']);
         $this->assertSame("12 Market Road\nHyderabad 500001", $data['sellerAddress']);
+        $this->assertSame('+91 98765 43210', $data['sellerPhone']);
         $this->assertSame('23626028000989', $data['fssaiRegistration']);
         $this->assertSame('UDYAM-TS-09-0258019', $data['udyamRegistration']);
         $this->assertSame(1500.0, (float) $data['itemTotal']);
@@ -95,6 +98,7 @@ class BulkOrderTest extends TestCase
             'company' => 'ENOVIX',
             'company_name' => 'LMN HOME FOODS',
             'seller_address' => "12 Market Road\nHyderabad 500001",
+            'seller_phone' => '+91 98765 43210',
             'fssai_registration' => '23626028000989',
             'udyam_registration' => 'UDYAM-TS-09-0258019',
         ]);
@@ -106,6 +110,7 @@ class BulkOrderTest extends TestCase
             'company' => '',
             'seller_name' => '',
             'seller_address' => null,
+            'seller_phone' => '   ',
             'fssai_registration' => '',
             'udyam_registration' => '',
         ]);
@@ -119,6 +124,7 @@ class BulkOrderTest extends TestCase
         $this->assertSame('ENOVIX', $data['company']);
         $this->assertSame(BulkOrder::SELLER_NAME, $data['sellerName']);
         $this->assertNull($data['sellerAddress']);
+        $this->assertNull($data['sellerPhone']);
         $this->assertSame(BulkOrder::SELLER_FSSAI, $data['fssaiRegistration']);
         $this->assertSame(BulkOrder::SELLER_UDYAM, $data['udyamRegistration']);
         $this->assertSame(0.0, (float) $data['deliveryCharges']);
@@ -215,6 +221,7 @@ class BulkOrderTest extends TestCase
                 'address' => "99 Buyer Road\nPune 411001",
                 'seller_name' => 'ACME SELLER',
                 'seller_address' => "99 Seller Lane\nMumbai 400001",
+                'seller_phone' => '+91 90000 00001',
                 'fssai_registration' => '111222333',
                 'udyam_registration' => 'UDYAM-MH-00-0000001',
             ]
@@ -228,6 +235,7 @@ class BulkOrderTest extends TestCase
         $this->assertSame("99 Buyer Road\nPune 411001", $data['address']);
         $this->assertSame('ACME SELLER', $data['sellerName']);
         $this->assertSame("99 Seller Lane\nMumbai 400001", $data['sellerAddress']);
+        $this->assertSame('+91 90000 00001', $data['sellerPhone']);
         $this->assertSame('111222333', $data['fssaiRegistration']);
         $this->assertSame('UDYAM-MH-00-0000001', $data['udyamRegistration']);
         $this->assertSame(300.0, (float) $data['itemTotal']);
@@ -269,6 +277,7 @@ class BulkOrderTest extends TestCase
         $order = $this->makeOrder([
             'company_name' => 'CUSTOM SELLER PVT LTD',
             'seller_address' => "77 Seller Street\nChennai 600001",
+            'seller_phone' => '+91 90000 00007',
             'fssai_registration' => '999888777',
             'udyam_registration' => 'UDYAM-TN-00-0000007',
         ]);
@@ -286,6 +295,7 @@ class BulkOrderTest extends TestCase
         $this->assertSame('CUSTOM SELLER PVT LTD', $first['seller']['name']);
         $this->assertSame("77 Seller Street\nChennai 600001", $first['seller']['address']);
         $this->assertSame(['77 Seller Street', 'Chennai 600001'], $first['seller']['addressLines']);
+        $this->assertSame('+91 90000 00007', $first['seller']['phone']);
         $this->assertSame('999888777', $first['seller']['fssai']);
         $this->assertSame('UDYAM-TN-00-0000007', $first['seller']['udyam']);
         $this->assertSame('ENOVIX', $first['billTo']['company']);
@@ -425,6 +435,7 @@ class BulkOrderTest extends TestCase
         $order = $this->makeOrder([
             'company_name' => 'CUSTOM SELLER PVT LTD',
             'seller_address' => "77 Seller Street\nChennai 600001",
+            'seller_phone' => '+91 90000 00007',
         ]);
         $admin = $this->admin();
 
@@ -440,6 +451,7 @@ class BulkOrderTest extends TestCase
         $content = (string) $inline->getContent();
         $this->assertStringContainsString('CUSTOM SELLER PVT LTD', $content);
         $this->assertStringContainsString('77 Seller Street, Chennai 600001', $content);
+        $this->assertStringContainsString('Phone: +91 90000 00007', $content);
 
         $order->refresh();
         $number = $order->invoice_number;

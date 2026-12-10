@@ -129,6 +129,10 @@ export default function AdminBulkOrderDetailPage() {
                   <dd>{order.sellerName || "—"}</dd>
                 </div>
                 <div>
+                  <dt>Phone Number</dt>
+                  <dd>{order.sellerPhone || "—"}</dd>
+                </div>
+                <div>
                   <dt>FSSAI Registration No</dt>
                   <dd>{order.fssaiRegistration || "—"}</dd>
                 </div>

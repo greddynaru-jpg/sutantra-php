@@ -28,6 +28,7 @@ export default function BulkOrderInvoiceDocument({ invoice }) {
           </address>
           <div className="bo-invoice-meta-line">FSSAI Registration No: {seller.fssai}</div>
           <div className="bo-invoice-meta-line">Udyam Registration No: {seller.udyam}</div>
+          {seller.phone ? <div className="bo-invoice-meta-line">Phone: {seller.phone}</div> : null}
         </div>
 
         <div className="bo-invoice-title">

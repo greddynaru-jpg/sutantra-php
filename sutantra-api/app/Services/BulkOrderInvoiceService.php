@@ -83,6 +83,7 @@ final class BulkOrderInvoiceService
                 'name' => (string) ($order->company_name ?: BulkOrder::SELLER_NAME),
                 'address' => (string) ($order->seller_address ?? ''),
                 'addressLines' => $this->addressLines($order->seller_address),
+                'phone' => (string) ($order->seller_phone ?? ''),
                 'fssai' => (string) ($order->fssai_registration ?: BulkOrder::SELLER_FSSAI),
                 'udyam' => (string) ($order->udyam_registration ?: BulkOrder::SELLER_UDYAM),
             ],

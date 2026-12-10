@@ -25,6 +25,7 @@ class BulkOrderResource extends JsonResource
             'grandTotal' => (float) $this->grand_total,
             'sellerName' => $this->company_name,
             'sellerAddress' => $this->seller_address,
+            'sellerPhone' => $this->seller_phone,
             'fssaiRegistration' => $this->fssai_registration,
             'udyamRegistration' => $this->udyam_registration,
             'invoiceNumber' => $this->invoice_number,

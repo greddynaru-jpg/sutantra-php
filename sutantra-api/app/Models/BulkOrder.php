@@ -35,6 +35,7 @@ class BulkOrder extends Model
         'delivery_charges',
         'company_name',
         'seller_address',
+        'seller_phone',
         'fssai_registration',
         'udyam_registration',
         'invoice_number',

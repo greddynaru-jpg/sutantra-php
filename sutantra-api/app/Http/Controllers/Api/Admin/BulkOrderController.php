@@ -80,6 +80,7 @@ class BulkOrderController extends Controller
             'delivery_charges' => $data['delivery_charges'] ?? 0,
             'company_name' => $this->valueOrDefault($data['seller_name'] ?? null, BulkOrder::SELLER_NAME),
             'seller_address' => $data['seller_address'] ?? null,
+            'seller_phone' => $this->nullableValue($data['seller_phone'] ?? null),
             'fssai_registration' => $this->valueOrDefault($data['fssai_registration'] ?? null, BulkOrder::SELLER_FSSAI),
             'udyam_registration' => $this->valueOrDefault($data['udyam_registration'] ?? null, BulkOrder::SELLER_UDYAM),
         ]));
@@ -112,6 +113,10 @@ class BulkOrderController extends Controller
 
             if (array_key_exists('seller_address', $data)) {
                 $bulkOrder->seller_address = $data['seller_address'];
+            }
+
+            if (array_key_exists('seller_phone', $data)) {
+                $bulkOrder->seller_phone = $this->nullableValue($data['seller_phone']);
             }
 
             if (array_key_exists('fssai_registration', $data)) {
@@ -195,5 +200,12 @@ class BulkOrderController extends Controller
         $value = trim((string) $value);
 
         return $value === '' ? $default : $value;
+    }
+
+    private function nullableValue(?string $value): ?string
+    {
+        $value = trim((string) $value);
+
+        return $value === '' ? null : $value;
     }
 }

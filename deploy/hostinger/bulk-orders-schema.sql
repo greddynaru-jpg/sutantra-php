@@ -5,8 +5,8 @@
 -- against the same database configured in sutantra-api/.env (DB_DATABASE).
 --
 -- What this does:
---   • Adds the five Bulk Orders columns that the module needs (including the
---     editable per-order seller address).
+--   • Adds the Bulk Orders columns that the module needs (including the
+--     editable per-order seller address and LMN HOME FOODS phone number).
 --   • Adds a UNIQUE index so each bulk order keeps one invoice number.
 --   • Does NOT create/drop tables, does NOT touch any other table, and does
 --     NOT modify or delete existing bulk_orders rows.
@@ -47,6 +47,15 @@ BEGIN
           AND COLUMN_NAME = 'seller_address'
     ) THEN
         ALTER TABLE `bulk_orders` ADD COLUMN `seller_address` TEXT NULL AFTER `company_name`;
+    END IF;
+
+    IF NOT EXISTS (
+        SELECT 1 FROM information_schema.COLUMNS
+        WHERE TABLE_SCHEMA = DATABASE()
+          AND TABLE_NAME = 'bulk_orders'
+          AND COLUMN_NAME = 'seller_phone'
+    ) THEN
+        ALTER TABLE `bulk_orders` ADD COLUMN `seller_phone` VARCHAR(30) NULL AFTER `seller_address`;
     END IF;
 
     IF NOT EXISTS (
@@ -98,6 +107,7 @@ DROP PROCEDURE IF EXISTS ensure_bulk_orders_schema;
 --     ADD COLUMN `address` TEXT NULL AFTER `company`,
 --     ADD COLUMN `delivery_charges` DECIMAL(12,2) NOT NULL DEFAULT 0.00 AFTER `price`,
 --     ADD COLUMN `seller_address` TEXT NULL AFTER `company_name`,
+--     ADD COLUMN `seller_phone` VARCHAR(30) NULL AFTER `seller_address`,
 --     ADD COLUMN `invoice_number` VARCHAR(40) NULL AFTER `udyam_registration`,
 --     ADD COLUMN `invoice_generated_at` TIMESTAMP NULL AFTER `invoice_number`,
 --     ADD UNIQUE KEY `bulk_orders_invoice_number_unique` (`invoice_number`);
@@ -106,4 +116,5 @@ DROP PROCEDURE IF EXISTS ensure_bulk_orders_schema;
 -- ── Option C: run the Laravel migration manually via SSH/terminal ───────────
 -- From the sutantra-api directory:
 --     php artisan migrate --path=database/migrations/2026_12_09_000000_ensure_bulk_orders_schema.php --force
--- That migration is idempotent and performs the same changes.
+--     php artisan migrate --path=database/migrations/2026_12_10_114730_add_seller_phone_to_bulk_orders.php --force
+-- Those migrations are idempotent and perform the same changes.

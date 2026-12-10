@@ -114,6 +114,13 @@ final class BulkOrderInvoicePdfGenerator
         $leftY -= 12;
         $this->text(self::MARGIN, $leftY, 'Udyam Registration No: '.(string) ($seller['udyam'] ?? ''), 9, false, self::MUTED);
 
+        $phone = trim((string) ($seller['phone'] ?? ''));
+
+        if ($phone !== '') {
+            $leftY -= 12;
+            $this->text(self::MARGIN, $leftY, 'Phone: '.$phone, 9, false, self::MUTED);
+        }
+
         $this->textRight($right, $top, 'INVOICE', 18, true, self::INK);
         $rightY = $top - 22;
         $this->textRight($right, $rightY, 'Invoice No: '.(string) ($this->invoice['invoiceNumber'] ?? ''), 9, false, self::INK);

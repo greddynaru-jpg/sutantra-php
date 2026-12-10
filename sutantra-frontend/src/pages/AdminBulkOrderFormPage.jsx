@@ -20,6 +20,7 @@ const EMPTY_FORM = {
   delivery_charges: "0",
   seller_name: "LMN HOME FOODS",
   seller_address: "",
+  seller_phone: "",
   fssai_registration: "23626028000989",
   udyam_registration: "UDYAM-TS-09-0258019"
 };
@@ -58,6 +59,7 @@ export default function AdminBulkOrderFormPage() {
           delivery_charges: order.deliveryCharges != null ? String(order.deliveryCharges) : "0",
           seller_name: order.sellerName || "LMN HOME FOODS",
           seller_address: order.sellerAddress || "",
+          seller_phone: order.sellerPhone || "",
           fssai_registration: order.fssaiRegistration || "23626028000989",
           udyam_registration: order.udyamRegistration || "UDYAM-TS-09-0258019"
         });
@@ -125,6 +127,7 @@ export default function AdminBulkOrderFormPage() {
       delivery_charges: Number(form.delivery_charges || 0),
       seller_name: form.seller_name.trim() || "LMN HOME FOODS",
       seller_address: form.seller_address.trim() === "" ? null : form.seller_address,
+      seller_phone: form.seller_phone.trim() === "" ? null : form.seller_phone.trim(),
       fssai_registration: form.fssai_registration.trim() || "23626028000989",
       udyam_registration: form.udyam_registration.trim() || "UDYAM-TS-09-0258019"
     };
@@ -197,6 +200,18 @@ export default function AdminBulkOrderFormPage() {
                     placeholder="LMN HOME FOODS"
                     value={form.seller_name}
                     onChange={(event) => setField("seller_name", event.target.value)}
+                  />
+                </label>
+
+                <label className="admin-label">
+                  Phone Number
+                  <input
+                    type="tel"
+                    maxLength={30}
+                    inputMode="tel"
+                    placeholder="LMN HOME FOODS business phone"
+                    value={form.seller_phone}
+                    onChange={(event) => setField("seller_phone", event.target.value)}
                   />
                 </label>
 
